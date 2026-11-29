@@ -36,22 +36,40 @@ found that `playwright.download.prss.microsoft.com` answers 403 through the prox
   and rules in WebKit; the default stays Chromium. A project-specific test (a caption above the
   fold at one size) stays the project's own end-to-end test in its Playwright config. The owner,
   2026-11-29: "3. sounds good".
-- **The opt-in is one devshop script the project calls:** `scripts/ui/webkit.sh`, a devshop-owned
-  optional contract item, installs WebKit and its system libraries for the Playwright the project
-  pins (its installed `node_modules/playwright`), into the default browser folder beside the image's
-  Chromium, and checks that it launches. The project's `scripts/setup.sh` calls it, so session start
-  runs it (sessions) and CI's slow job runs it (PRs). Opting in is that one call; turning on the
-  WebKit pass is the project's `scripts/check-slow.sh` calling the render check with
-  `--browser webkit`. Rejected: a flag in the environment's setup script, since that runs before
-  anything knows the project's pin and lives outside the repo, where neither review nor CI can see
-  it (Claude's proposal, 2026-11-29; the owner, 2026-11-29: "re 4 perhaps what you raised is what
-  make sense to have, do adverarial review to decide").
-- **The version is the project's pin, not the image's:** the script runs the project's own
-  `node_modules/.bin/playwright`, so WebKit's build matches the Playwright the tests load. It never
-  touches the image's Chromium, and never installs a second Playwright (Claude's proposal,
-  2026-11-29, decided by the adversarial review at the owner's request).
-- **A missing WebKit is never a pass:** the script exits non-zero when a download, the apt step or
-  the launch fails, and says which; `render-check.mjs --browser webkit` exits 2 when WebKit can't
+- **The opt-in is one devshop script, called by the slow tier:** `scripts/ui/webkit.sh`, a
+  devshop-owned optional contract item, makes WebKit launchable for the Playwright the project has
+  installed. The project's `scripts/check-slow.sh` calls it just before
+  `render-check.mjs --browser webkit`, so only the slow tier pays for it: in CI's slow job on every
+  PR, and in a session whenever the slow tier runs. In a session that needs only a WebKit
+  screenshot, Claude runs `scripts/ui/webkit.sh` directly (`ui.md`). Rejected:
+  - the environment's setup script, the owner's own words ("setup script installs it"). It lives
+    outside the repo, so neither review nor CI sees it; it belongs to the environment, and most
+    projects share the Default one, so it can't be opt-in per project; and it never runs in CI.
+    This departs from the owner's words and needs their confirmation at the go.
+  - the project's `scripts/setup.sh`. CI runs it in the fast, slow and deploy jobs, so every fast
+    run and every deploy would pay about 300 MB and an apt install. Its contract allows "no network
+    beyond the registries", and it runs at every session start under a 600 s timeout.
+    (Claude, 2026-11-29, from the adversarial review the owner asked for: "re 4 perhaps what you
+    raised is what make sense to have, do adverarial review to decide".)
+- **The version is the project's installed Playwright, checked against its pin:** the script reads
+  `node_modules/playwright/package.json`'s version and runs that package's own CLI, so WebKit's
+  build is the one the tests load. Each Playwright release names its own WebKit build, so one
+  installed by the image's Playwright works only for a project on the image's version. When the
+  installed version differs from the lockfile's (a stale `node_modules`), the script stops rather
+  than install for the wrong one. It never installs a Playwright package, and never sets
+  `PLAYWRIGHT_BROWSERS_PATH`: WebKit goes where the project's Playwright looks (`/opt/pw-browsers`
+  in the cloud image, `~/.cache/ms-playwright` on a GitHub runner). A project on another version
+  than the image's gets a working WebKit pass in a session, while its Chromium pass there already
+  needs that version's Chromium; that is unchanged here (the review, 2026-11-29).
+- **Launch first, install only what's missing:** the script launches WebKit first and is done when
+  that works. Otherwise it downloads WebKit if absent, launches again, and runs the system-library
+  install only if that launch fails. A second run with WebKit working touches neither the network
+  nor apt. Runs in one browsers folder are serialized with a lock, so the reviewer and Claude can't
+  install at the same time. Without root and without passwordless sudo, it stops at once and names
+  the cause; it never waits on a password prompt (the review, 2026-11-29).
+- **A missing WebKit is never a pass:** the script exits 2 (the devshop's "couldn't run") and
+  names the cause on stderr when the install fails, the system libraries can't be installed or
+  WebKit won't launch; a partial download is never reported as installed; `render-check.mjs --browser webkit` exits 2 when WebKit can't
   load or launch, as it does for Chromium (CLAUDE.md: every check is proven to fail).
 - **The session's network note is the platform's, not the devshop's:** the container's instruction
   not to run `playwright install` is the platform's prompt. The devshop's guidance (`ui.md`) says
@@ -63,30 +81,37 @@ found that `playwright.download.prss.microsoft.com` answers 403 through the prox
 
 ## Acceptance items
 
-- **AC-1** `runtime/templates/ui/webkit.sh`, run in a project whose `node_modules` holds a pinned
-  Playwright, installs that version's WebKit and its system libraries, launches it headless, and
-  exits 0 printing the WebKit version; run again with WebKit already there, it downloads nothing and
-  still exits 0 after the launch check.
-- **AC-2** `webkit.sh` exits non-zero and names the cause, never 0, when: the project has no
-  installed Playwright; the WebKit download fails; the system-library install fails; WebKit installed
-  but won't launch.
-- **AC-3** `webkit.sh` leaves the image's Chromium where it was and still launchable, and installs no
-  Playwright package of its own.
+- **AC-1** `runtime/templates/ui/webkit.sh`, run from a project whose `node_modules` holds
+  Playwright at its lockfile's version, makes that version's WebKit launch headless and exits 0
+  printing the WebKit version; run again with WebKit working, it runs no download and no apt step
+  and still exits 0 after the launch check.
+- **AC-2** `webkit.sh` exits 2, naming the cause on stderr, never 0, when: no Playwright is
+  installed; the installed version differs from the lockfile's; the WebKit download fails; the
+  system libraries are needed and the user is neither root nor has passwordless sudo (it exits at
+  once, without prompting); the system-library install fails; WebKit still won't launch.
+- **AC-3** `webkit.sh` installs no Playwright package, never sets `PLAYWRIGHT_BROWSERS_PATH`, and
+  leaves a Chromium already in the browsers folder in place and launchable.
 - **AC-4** `render-check.mjs --browser webkit --url <page> --out <dir>` runs every view and rule the
-  Chromium run does, in WebKit, writes the same screenshots with a `webkit-` prefix, fails the same
-  injected faults, and passes the baseline's example page.
-- **AC-5** `render-check.mjs --browser webkit` exits 2 when WebKit can't be launched; an unknown
-  `--browser` value exits 2; with no `--browser` it runs Chromium as before.
-- **AC-6** The project contract lists `scripts/ui/webkit.sh` as an optional devshop-owned item;
-  the upgrade copies it to a project that has it, like the other `scripts/ui/` files.
-- **AC-7** `runtime/guidelines/ui.md` says how a project opts in (`scripts/setup.sh` calls
-  `scripts/ui/webkit.sh`; `scripts/check-slow.sh` runs the render check with `--browser webkit`),
-  that a WebKit pass is evidence and not Safari, and that a spec item asking for a WebKit screenshot
-  needs the project opted in — verified by review: the section reads so.
-- **AC-8** The devshop's slow CI job installs WebKit with the pinned Playwright and runs AC-4's
-  WebKit cases, so the WebKit pass is tested on every devshop PR.
-- **AC-9** FINDINGS.md has a row for the gap this change surfaced: a spec item the container
-  couldn't meet passed the spec check and the spec review, and the reviewer failed the PR for it.
+  Chromium run does, in WebKit, writing the screenshots as `webkit-<width>-<theme>.png`; it passes
+  the baseline's example page and fails each injected fault the Chromium run fails, naming the same
+  rule.
+- **AC-5** `render-check.mjs --browser webkit` exits 2 when WebKit can't launch, with a message
+  naming `scripts/ui/webkit.sh`; `--browser` with no value or an unknown value exits 2; with no
+  `--browser` it runs Chromium as before.
+- **AC-6** The project contract lists `scripts/ui/webkit.sh` as an optional, devshop-owned,
+  executable item, and `runtime/project-files.txt` lists it as optional, so the upgrade copies it to
+  a project that has it; the render check's contract text names both browsers.
+- **AC-7** `runtime/guidelines/ui.md` says how a project opts in (`scripts/check-slow.sh` runs
+  `scripts/ui/webkit.sh`, then the render check with `--browser webkit`), that a session needing
+  only a WebKit screenshot runs `scripts/ui/webkit.sh`, that a WebKit pass is evidence and not
+  Safari, and that a spec item asking for WebKit needs the project opted in — verified by review:
+  the section reads so.
+- **AC-8** The devshop's slow CI job runs `runtime/templates/ui/webkit.sh` from the repo root and
+  then AC-4's WebKit cases, so the shipped script and the WebKit pass run on every devshop PR —
+  verified by review: the job's steps and a green slow run's log.
+- **AC-9** FINDINGS.md has a row for the gap this change surfaced: a spec item the container couldn't
+  meet passed the spec check and the spec review, and the reviewer failed the PR for it — verified
+  by review: the row.
 
 ## Out of scope
 
@@ -95,3 +120,6 @@ found that `playwright.download.prss.microsoft.com` answers 403 through the prox
 - Installing WebKit in projects that don't opt in, or in the devshop's bootstrap.
 - A fold check (an element above the fold at a given size) in the render check: project-specific.
 - Changing the platform's own instruction about `playwright install`.
+- Closing the gap AC-9 logs (a spec check or spec review that catches an item the container can't
+  meet): logged only.
+- Installing WebKit at session start: a session gets it when the slow tier runs, or on demand.
