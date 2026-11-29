@@ -32,10 +32,25 @@ found that `playwright.download.prss.microsoft.com` answers 403 through the prox
   others pay nothing (each fresh container would otherwise pay about 30 s, 300 MB and an apt
   install as root). The owner, 2026-11-29: "2 opt-in". Rejected: installing it in every
   environment's bootstrap (Claude's proposal, 2026-11-29).
-- **The render check gains a WebKit pass:** `render-check.mjs --browser webkit` runs the same views
-  and rules in WebKit; the default stays Chromium. A project-specific test (a caption above the
-  fold at one size) stays the project's own end-to-end test in its Playwright config. The owner,
-  2026-11-29: "3. sounds good".
+- **The render check gains a WebKit pass, every rule in both engines:** `render-check.mjs
+--browser webkit` runs the same views and rules in WebKit; the default stays Chromium. A
+  project-specific test (a caption above the fold at one size) stays the project's own end-to-end
+  test in its Playwright config. The owner, 2026-11-29: "3. sounds good". Rejected after
+  measuring: WebKit running only the layout rules, or skipping rules that misfire (Claude's first
+  recommendation, overturned by the second adversarial review the owner asked for, 2026-11-29:
+  "what would be simple and reliable").
+- **The check forces a rendering update before it measures:** in WebKit, right after a load or a
+  reload, the computed style of `body` and `main` is stale (background transparent, colour black,
+  padding 0) when a script precedes the stylesheet in `<head>`, as the baseline's `example.html`
+  has it, though layout and paint are right. Waiting doesn't fix it; a screenshot does. So the
+  check's one load step takes a throwaway screenshot before any reading, in both engines. Measured
+  2026-11-29: without it, the real render-check test fails the example page in WebKit (a false
+  theme-toggle finding); with it, the whole test passes in WebKit and still in Chromium. Rejected:
+  excluding the colour, theme and contrast rules from WebKit; reordering the template's `<head>`,
+  which wouldn't fix a project that orders it the other way (the review, 2026-11-29).
+- **A crash is "couldn't judge", never "findings":** one WebKit page crash was seen in two full
+  test runs (the next run passed); today an unexpected Playwright error mid-run exits 1 with no rule
+  named. The check exits 2 naming it, in both engines (the review, 2026-11-29).
 - **The opt-in is one devshop script, called by the slow tier:** `scripts/ui/webkit.sh`, a
   devshop-owned optional contract item, makes WebKit launchable for the Playwright the project has
   installed. The project's `scripts/check-slow.sh` calls it just before
@@ -97,21 +112,24 @@ found that `playwright.download.prss.microsoft.com` answers 403 through the prox
   rule.
 - **AC-5** `render-check.mjs --browser webkit` exits 2 when WebKit can't launch, with a message
   naming `scripts/ui/webkit.sh`; `--browser` with no value or an unknown value exits 2; with no
-  `--browser` it runs Chromium as before.
+  `--browser` it runs Chromium as before, and the existing Chromium tests still pass.
 - **AC-6** The project contract lists `scripts/ui/webkit.sh` as an optional, devshop-owned,
   executable item, and `runtime/project-files.txt` lists it as optional, so the upgrade copies it to
   a project that has it; the render check's contract text names both browsers.
 - **AC-7** `runtime/guidelines/ui.md` says how a project opts in (`scripts/check-slow.sh` runs
-  `scripts/ui/webkit.sh`, then the render check with `--browser webkit`), that a session needing
-  only a WebKit screenshot runs `scripts/ui/webkit.sh`, that a WebKit pass is evidence and not
+  `scripts/ui/webkit.sh`, then the render check with `--browser webkit`), that a spec item asking for a
+  WebKit screenshot is met by `scripts/ui/webkit.sh`, then the render check with `--browser webkit`,
+  with its `webkit-*` screenshots in the PR, that a WebKit pass is evidence and not
   Safari, and that a spec item asking for WebKit needs the project opted in — verified by review:
   the section reads so.
 - **AC-8** The devshop's slow CI job runs `runtime/templates/ui/webkit.sh` from the repo root and
-  then AC-4's WebKit cases, so the shipped script and the WebKit pass run on every devshop PR —
+  then the render-check test's cases in both engines, so the shipped script and the WebKit pass run on every devshop PR —
   verified by review: the job's steps and a green slow run's log.
 - **AC-9** FINDINGS.md has a row for the gap this change surfaced: a spec item the container couldn't
   meet passed the spec check and the spec review, and the reviewer failed the PR for it — verified
   by review: the row.
+- **AC-10** In either engine, a browser or page crash or any other unexpected Playwright error
+  during the run exits 2 naming it, never 1 or 0.
 
 ## Out of scope
 
