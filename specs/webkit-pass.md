@@ -4,8 +4,9 @@
 
 ## Intent
 
-The owner's report and proposal (2026-11-29, in chat in a devshop session): "a portfolio layout bug
-showed only in Safari (captions on the fold, MacBook Air). The cloud container has only Chromium
+The owner's report and proposal (2026-11-29, in chat in a devshop session), with the project's page
+and feature replaced by a description in brackets: "a [layout] bug showed only in Safari ([a page's
+layout at the fold], MacBook Air). The cloud container has only Chromium
 (Playwright 1.63.0, /opt/pw-browsers), and its instructions say not to run `playwright install`, so
 a spec item asking for a WebKit screenshot couldn't be met and the reviewer failed the PR. Proposal:
 WebKit in the session container (setup script installs it for the pinned Playwright) and an optional
@@ -34,7 +35,7 @@ found that `playwright.download.prss.microsoft.com` answers 403 through the prox
   environment's bootstrap (Claude's proposal, 2026-11-29).
 - **The render check gains a WebKit pass, every rule in both engines:** `render-check.mjs
 --browser webkit` runs the same views and rules in WebKit; the default stays Chromium. A
-  project-specific test (a caption above the fold at one size) stays the project's own end-to-end
+  project-specific test (an element above the fold at one size) stays the project's own end-to-end
   test in its Playwright config. The owner, 2026-11-29: "3. sounds good". Rejected after
   measuring: WebKit running only the layout rules, or skipping rules that misfire (Claude's first
   recommendation, overturned by the second adversarial review the owner asked for, 2026-11-29:

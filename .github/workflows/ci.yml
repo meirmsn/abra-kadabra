@@ -130,7 +130,9 @@ jobs:
 
       # Playwright at the version package.json pins, and that version's Chromium, for
       # tests/ui-render-check.test.sh (the UI baseline's render check in a real browser) and
-      # tests/reviewer-browse.test.sh (the reviewer's devshop-browse).
+      # tests/reviewer-browse.test.sh (the reviewer's devshop-browse). WebKit isn't installed here:
+      # tests/ui-render-check-webkit.test.sh runs the shipped runtime/templates/ui/webkit.sh, which
+      # installs it as a project's slow tier would (specs/webkit-pass.md).
       - name: Install pinned Node tools and Chromium
         run: |
           set -euo pipefail
@@ -142,7 +144,7 @@ jobs:
       - name: Place the pinned design detector engine
         run: install/impeccable.sh install/impeccable.pin "$HOME"
 
-      - name: Slow tier (the install, the render check and the design detector, end to end)
+      - name: Slow tier (the install, the render check in Chromium and WebKit, the design detector)
         run: scripts/check-slow.sh
 
   # Comments "Merged" on the merged PR as soon as the run on main starts (its deploy comment).
