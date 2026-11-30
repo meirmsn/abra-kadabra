@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // Render check (devshop UI baseline; copy unchanged into a project's scripts/ui/). Loads a page in
-// Chromium at 375 px (phone), 768 px and 1280 px, with the system in light and in dark, and checks:
-// a viewport meta; no horizontal overflow; the background follows the system; a theme toggle that
-// overrides the system both ways and survives a reload; a <main> that widens on desktop; text
-// contrast as painted; 44 px controls; a pressed state on buttons. Writes <width>-<theme>.png.
-// Usage: node render-check.mjs --url <url> --out <dir>
+// Chromium, or in WebKit with --browser webkit, at 375 px (phone), 768 px and 1280 px, with the
+// system in light and in dark, and checks: a viewport meta; no horizontal overflow; the background
+// follows the system; a theme toggle that overrides the system both ways and survives a reload; a
+// <main> that widens on desktop; text contrast as painted; 44 px controls; a pressed state on
+// buttons. Writes <width>-<theme>.png (webkit-<width>-<theme>.png in WebKit). WebKit comes from
+// scripts/ui/webkit.sh (spec specs/webkit-pass.md).
+// Usage: node render-check.mjs [--browser chromium|webkit] --url <url> --out <dir>
 // Exit 0 = clean; 1 = findings; 2 = couldn't judge (bad arguments, no Playwright or browser, the
-// page didn't load or threw). Never a pass when it can't judge.
+// page didn't load or threw, or anything failed mid-run). Never a pass when it can't judge.
+import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -24,35 +27,75 @@ function cantJudge(msg) {
   process.exit(2);
 }
 
+const USAGE =
+  'usage: render-check.mjs [--browser chromium|webkit] --url <url> --out <dir>';
 const args = process.argv.slice(2);
 const arg = (name) => {
   const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : undefined;
+  if (i < 0) return undefined;
+  const v = args[i + 1];
+  return v === undefined || v.startsWith('--') ? '' : v;
 };
 const url = arg('--url');
 const out = arg('--out');
-if (!url || !out) cantJudge('usage: render-check.mjs --url <url> --out <dir>');
+const engine = arg('--browser') ?? 'chromium';
+if (!url || !out) cantJudge(USAGE);
+if (engine !== 'chromium' && engine !== 'webkit')
+  cantJudge(`--browser must be chromium or webkit, not '${engine}'; ${USAGE}`);
+const shotPrefix = engine === 'chromium' ? '' : `${engine}-`;
+
+let browser;
+// Anything that fails mid-run (a crashed page, a reading that throws inside the page) is "couldn't
+// judge", never "findings": exit 2 naming it, not node's default exit 1 with a stack.
+// Mitigation, not a fix: Playwright's WebKit on Linux (build 2359) crashes its page now and then,
+// about once in 40 runs, seen only while a button is held pressed; the cause is inside WebKit and
+// unknown. So a WebKit page crash runs the whole check once more, in a fresh process; a second crash
+// can't be judged (spec specs/webkit-pass.md).
+async function failed(e) {
+  const msg = String(e?.message ?? e).split('\n')[0];
+  if (
+    engine === 'webkit' &&
+    /page crashed|page, context or browser has been closed/i.test(msg) &&
+    !process.env.RENDER_CHECK_RETRIED
+  ) {
+    console.error(
+      `render-check: WebKit's page crashed (${msg}); running the check once more`
+    );
+    await browser?.close().catch(() => {});
+    const again = spawnSync(process.execPath, process.argv.slice(1), {
+      stdio: 'inherit',
+      env: { ...process.env, RENDER_CHECK_RETRIED: '1' },
+    });
+    process.exit(again.status === null ? 2 : again.status);
+  }
+  cantJudge(`the run failed: ${msg}`);
+}
+process.on('uncaughtException', failed);
+process.on('unhandledRejection', failed);
 try {
   mkdirSync(out, { recursive: true });
 } catch (e) {
   cantJudge(`can't create ${out} (${e.code || e.message})`);
 }
 
-let chromium;
+let browserType;
 try {
-  ({ chromium } = await import('playwright'));
+  browserType = (await import('playwright'))[engine];
 } catch (e) {
   cantJudge(
     `Playwright can't be loaded; install the project's pinned version (npm ci): ${e.message.split('\n')[0]}`
   );
 }
 
-let browser;
 try {
-  browser = await chromium.launch();
+  browser = await browserType.launch();
 } catch (e) {
+  const how =
+    engine === 'webkit'
+      ? 'install WebKit for the pinned Playwright: scripts/ui/webkit.sh'
+      : 'install Chromium for the pinned Playwright';
   cantJudge(
-    `the browser can't start (install Chromium for the pinned Playwright): ${e.message.split('\n')[0]}`
+    `the browser (${engine}) can't start (${how}): ${e.message.split('\n')[0]}`
   );
 }
 
@@ -80,6 +123,10 @@ async function load(page, errors, go) {
   try {
     response = await go();
   } catch (e) {
+    if (
+      /page crashed|page, context or browser has been closed/i.test(e.message)
+    )
+      await failed(e);
     await browser.close();
     cantJudge(`the page didn't load: ${e.message.split('\n')[0]}`);
   }
@@ -88,6 +135,12 @@ async function load(page, errors, go) {
     cantJudge(`the page answered HTTP ${response.status()}`);
   }
   await page.evaluate(() => document.fonts.ready);
+  // A full rendering update before anything is read. Root cause: in WebKit, right after a load or a
+  // reload, the computed style of <body> and <main> is stale (background transparent, colour black,
+  // padding 0) when a script precedes the stylesheet in <head>, as the baseline's example has it,
+  // though layout and paint are right; waiting doesn't refresh it, a screenshot does (spec
+  // specs/webkit-pass.md). Harmless in Chromium, so both engines take the same path.
+  await page.screenshot();
   if (errors.length > 0) {
     await browser.close();
     cantJudge(`the page threw: ${errors[0]}`);
@@ -287,7 +340,7 @@ for (const view of WIDTHS) {
     backgrounds[`${view.width}-${scheme}`] = r.background;
     mainWidths[view.width] = r.mainWidth;
     await page.screenshot({
-      path: join(out, `${view.width}-${scheme}.png`),
+      path: join(out, `${shotPrefix}${view.width}-${scheme}.png`),
       fullPage: true,
     });
     await context.close();
@@ -431,5 +484,5 @@ if (findings.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: ok at ${WIDTHS.map((v) => v.width).join(', ')} px, light and dark; screenshots in ${out}`
+  `render-check: ok at ${WIDTHS.map((v) => v.width).join(', ')} px, light and dark, in ${engine}; screenshots in ${out}`
 );

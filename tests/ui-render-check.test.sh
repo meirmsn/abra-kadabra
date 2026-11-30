@@ -5,7 +5,18 @@
 # leaves six screenshots; each page below, the example with one fault injected, fails naming its
 # rule; and every way the check can't run exits 2, never 0. Needs `npm ci` (Playwright, pinned) and
 # that version's Chromium (cloud sessions have it; CI installs it).
+# RC_BROWSER=webkit runs every case in WebKit instead (spec specs/webkit-pass.md, AC-4 and AC-10), as
+# tests/ui-render-check-webkit.test.sh does once scripts/ui/webkit.sh has installed it; the
+# screenshots are then webkit-<width>-<theme>.png.
 set -euo pipefail
+browser=${RC_BROWSER:-chromium}
+bflag=()
+prefix=
+case $browser in
+  chromium) ;;
+  webkit) bflag=(--browser webkit) prefix=webkit- ;;
+  *) echo "FAIL: RC_BROWSER must be chromium or webkit, not '$browser'" >&2; exit 2 ;;
+esac
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 source "$repo_root/tests/lib.sh"
@@ -43,7 +54,7 @@ body() { echo "s.replace('<main class=\"page\">', '<main class=\"page\">$1', 1)"
 run() {
   local name=$1 want=$2 needle=$3 url=$4 out=${5:-} rc=0 log
   [ -n "$out" ] || out=$(mktemp -d "$work/out-XXXXXX")
-  log=$(node "$check" --url "$url" --out "$out" 2>&1) || rc=$?
+  log=$(node "$check" "${bflag[@]}" --url "$url" --out "$out" 2>&1) || rc=$?
   [ "$rc" = "$want" ] || { echo "$log" >&2; fail "$name: expected exit $want, got $rc"; }
   [ -z "$needle" ] || grep -qF -- "$needle" <<<"$log" || { echo "$log" >&2; fail "$name: output doesn't name '$needle'"; }
   echo "ok - $name"
@@ -53,13 +64,13 @@ shots="$work/shots"
 run "AC-3: the example passes (a link inside a sentence isn't flagged)" 0 "" "file://$site/example.html" "$shots"
 for w in 375 768 1280; do
   for t in light dark; do
-    f="$shots/$w-$t.png"
+    f="$shots/$prefix$w-$t.png"
     [ -s "$f" ] || fail "AC-4: no screenshot $f"
     [ "$(head -c 8 "$f" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] || fail "AC-4: $f is not a PNG"
   done
 done
 [ "$(find "$shots" -type f | wc -l)" = 6 ] || fail "AC-4: expected exactly six screenshots"
-echo "ok - AC-4: six screenshots, <width>-<theme>.png"
+echo "ok - AC-4: six screenshots, ${prefix}<width>-<theme>.png in $browser (webkit-pass AC-4)"
 
 variant noviewport "s.replace('<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />', '')"
 run "AC-3: no viewport meta fails" 1 "viewport" "file://$site/noviewport.html"
@@ -158,6 +169,11 @@ run "AC-3: a button with no pressed state fails" 1 "pressed-state" "file://$site
 # Can't run: exit 2, never a pass.
 variant throws "s.replace('</body>', '<script>throw new Error(\"boom\")</script></body>')"
 run "AC-3: a page that throws can't be judged" 2 "boom" "file://$site/throws.html"
+# A failure mid-run, here the page dropping its <body> when the toggle is clicked so that the next
+# reading throws inside the page: couldn't judge, never findings.
+echo "document.addEventListener('click', function () { document.body.remove(); });" >"$site/drop.js"
+variant drop "s.replace('theme.js', 'drop.js')"
+run "webkit-pass AC-10: an error mid-run can't be judged, in $browser" 2 "can't judge" "file://$site/drop.html"
 run "AC-3: a page that doesn't load can't be judged" 2 "" "file://$site/missing.html"
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$site" >/dev/null 2>&1 &
@@ -166,16 +182,16 @@ for _ in $(seq 50); do curl -fsS -o /dev/null "http://127.0.0.1:$port/example.ht
 run "AC-3: the example passes over http too" 0 "" "http://127.0.0.1:$port/example.html"
 run "AC-3: a 404 can't be judged" 2 "404" "http://127.0.0.1:$port/missing.html"
 rc=0
-log=$(PLAYWRIGHT_BROWSERS_PATH="$work/no-browsers" node "$check" --url "file://$site/example.html" --out "$work/o" 2>&1) || rc=$?
+log=$(PLAYWRIGHT_BROWSERS_PATH="$work/no-browsers" node "$check" "${bflag[@]}" --url "file://$site/example.html" --out "$work/o" 2>&1) || rc=$?
 [ "$rc" = 2 ] || { echo "$log" >&2; fail "AC-3: a browser that can't start: expected exit 2, got $rc"; }
 echo "ok - AC-3: a browser that can't start can't be judged"
 cp "$check" "$work/alone.mjs"
 rc=0
-log=$(node "$work/alone.mjs" --url "file://$site/example.html" --out "$work/o" 2>&1) || rc=$?
+log=$(node "$work/alone.mjs" "${bflag[@]}" --url "file://$site/example.html" --out "$work/o" 2>&1) || rc=$?
 [ "$rc" = 2 ] || { echo "$log" >&2; fail "AC-3: Playwright missing: expected exit 2, got $rc"; }
 grep -qi playwright <<<"$log" || fail "AC-3: Playwright missing: output doesn't say so"
 echo "ok - AC-3: Playwright missing can't be judged"
 rc=0
-node "$check" --url "file://$site/example.html" >/dev/null 2>&1 || rc=$?
+node "$check" "${bflag[@]}" --url "file://$site/example.html" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 2 ] || fail "AC-3: a missing --out: expected exit 2, got $rc"
 echo "ok - AC-3: bad arguments can't be judged"

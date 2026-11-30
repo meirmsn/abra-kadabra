@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# WebKit for the project's pinned Playwright (devshop UI baseline; copy unchanged into a project's
+# scripts/ui/; spec specs/webkit-pass.md). A project opts in to the WebKit pass by running this from
+# scripts/check-slow.sh before `render-check.mjs --browser webkit`; a session needing a WebKit
+# screenshot runs it by hand. It launches WebKit first and stops there when that works; otherwise it
+# downloads WebKit with the project's own Playwright, launches again, and only if that fails installs
+# WebKit's system libraries (apt, as root or with passwordless sudo) and launches a third time.
+# It installs no Playwright package and never sets PLAYWRIGHT_BROWSERS_PATH: WebKit goes where the
+# project's Playwright looks. Runs into one browsers folder take turns (a lock).
+# Usage: scripts/ui/webkit.sh [project root]   (default: the current directory)
+# Exit 0 = WebKit launches (its version printed); 2 = couldn't make it launch, the cause on stderr.
+set -uo pipefail
+
+die() {
+  echo "webkit.sh: $*" >&2
+  exit 2
+}
+
+root=${1:-.}
+cd "$root" 2>/dev/null || die "no project directory '$root'"
+pkg=node_modules/playwright/package.json
+cli=node_modules/.bin/playwright
+[ -f "$pkg" ] && [ -x "$cli" ] || die "no Playwright installed in $(pwd)/node_modules: install the project's pinned version first (npm ci)"
+command -v node >/dev/null || die "node isn't on PATH"
+
+installed=$(node -p "require('./$pkg').version" 2>/dev/null) || die "can't read the installed Playwright's version from $pkg"
+if [ -f package-lock.json ]; then
+  locked=$(node -p "(require('./package-lock.json').packages || {})['node_modules/playwright']?.version || ''" 2>/dev/null) \
+    || die "can't read package-lock.json"
+  [ -z "$locked" ] || [ "$locked" = "$installed" ] \
+    || die "the installed Playwright is $installed but package-lock.json pins $locked: run npm ci first, so WebKit matches the pin"
+fi
+
+# One run at a time per browsers folder: the reviewer and the session may both call this.
+browsers=${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright}
+if command -v flock >/dev/null; then
+  mkdir -p "$browsers" 2>/dev/null || die "can't create the browsers folder $browsers"
+  exec 9>"$browsers/.webkit-sh.lock" || die "can't open the lock $browsers/.webkit-sh.lock"
+  flock -w 900 9 || die "another webkit.sh run held $browsers/.webkit-sh.lock for 15 minutes"
+fi
+
+# launch: prints WebKit's version and succeeds when it launches headless; the first line of the
+# error otherwise, in $why.
+why=
+launch() {
+  local out
+  if out=$(timeout 120 node -e '
+    const { webkit } = require("./node_modules/playwright");
+    webkit.launch()
+      .then(async (b) => { console.log(b.version()); await b.close(); })
+      .catch((e) => { console.log(String(e.message).split("\n")[0]); process.exit(1); });
+  ' </dev/null 2>&1); then
+    echo "webkit.sh: WebKit $out launches (Playwright $installed)"
+    return 0
+  fi
+  why=${out:-"no output (timed out?)"}
+  return 1
+}
+
+launch && exit 0
+echo "webkit.sh: WebKit doesn't launch yet ($why); downloading it for Playwright $installed" >&2
+out=$(timeout 900 "$cli" install webkit </dev/null 2>&1) \
+  || die "the WebKit download for Playwright $installed failed: $(grep -iE 'error|fail|403|host' <<<"$out" | head -3 | tr '\n' ' ')"
+launch && exit 0
+
+echo "webkit.sh: WebKit still doesn't launch ($why); installing its system libraries" >&2
+command -v apt-get >/dev/null || die "WebKit needs system libraries and this system has no apt-get: $why"
+if [ "$(id -u)" != 0 ]; then
+  sudo -n true </dev/null 2>/dev/null \
+    || die "WebKit needs system libraries, which need root or passwordless sudo, and this user has neither: $why"
+fi
+out=$(timeout 900 "$cli" install-deps webkit </dev/null 2>&1) \
+  || die "installing WebKit's system libraries failed: $(tail -3 <<<"$out" | tr '\n' ' ')"
+launch && exit 0
+die "WebKit still won't launch after its download and system libraries: $why"
