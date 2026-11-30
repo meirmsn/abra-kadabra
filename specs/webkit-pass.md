@@ -1,6 +1,6 @@
 # WebKit in the session and an optional WebKit pass in the slow tier
 
-**Go:** pending
+**Go:** "A" (owner, 2026-11-30, answering "If A is right, say \"go\"": option A, the slow tier installs WebKit and a session runs `scripts/ui/webkit.sh` on demand, with the spec as it stood)
 
 ## Intent
 
