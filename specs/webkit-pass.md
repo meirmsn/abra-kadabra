@@ -53,7 +53,8 @@ found that `playwright.download.prss.microsoft.com` answers 403 through the prox
   test runs (the next run passed); today an unexpected Playwright error mid-run exits 1 with no rule
   named. The check exits 2 naming it, in both engines (the review, 2026-11-29).
 - **A WebKit page crash runs the check once more, and no run hangs (changed after the go):** while
-  building, WebKit's page crashed about once in 100 to 120 page loads, only when the check presses
+  building, WebKit's page crashed 7 times in about 270 whole-check runs (1 in 120 page loads in a
+  loop of the pressed-state step), only when the check presses
   buttons for the pressed-state rule (a real press is the only way WebKit shows that state); the
   crash is WebKit's, and a real crash sometimes left Playwright waiting forever instead of failing.
   So a WebKit page crash starts the whole check once more, a second crash can't be judged, and a time

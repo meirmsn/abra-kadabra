@@ -54,7 +54,7 @@ body() { echo "s.replace('<main class=\"page\">', '<main class=\"page\">$1', 1)"
 run() {
   local name=$1 want=$2 needle=$3 url=$4 out=${5:-} rc=0 log
   [ -n "$out" ] || out=$(mktemp -d "$work/out-XXXXXX")
-  log=$(node "$check" "${bflag[@]}" --url "$url" --out "$out" 2>&1) || rc=$?
+  log=$(node "$check" ${bflag[@]+"${bflag[@]}"} --url "$url" --out "$out" 2>&1) || rc=$?
   [ "$rc" = "$want" ] || { echo "$log" >&2; fail "$name: expected exit $want, got $rc"; }
   [ -z "$needle" ] || grep -qF -- "$needle" <<<"$log" || { echo "$log" >&2; fail "$name: output doesn't name '$needle'"; }
   echo "ok - $name"
@@ -180,13 +180,13 @@ echo "document.addEventListener('click', function () { for (;;) {} });" >"$site/
 variant freeze "s.replace('theme.js', 'freeze.js')"
 rc=0
 start=$SECONDS
-log=$(node "$check" "${bflag[@]}" --time-limit 12 --url "file://$site/freeze.html" --out "$work/freeze" 2>&1) || rc=$?
+log=$(node "$check" ${bflag[@]+"${bflag[@]}"} --time-limit 12 --url "file://$site/freeze.html" --out "$work/freeze" 2>&1) || rc=$?
 { [ "$rc" = 2 ] && grep -qF "time limit of 12 s" <<<"$log"; } || { echo "$log" >&2; fail "webkit-pass AC-10: a hung run: expected exit 2 naming the time limit, got $rc"; }
 [ $((SECONDS - start)) -lt 25 ] || fail "webkit-pass AC-10: a hung run took $((SECONDS - start)) s to end, with a 12 s limit"
 echo "ok - webkit-pass AC-10: a run that hangs ends at its time limit, can't be judged, in $browser"
 for bad in 0 -5 abc ''; do
   rc=0
-  log=$(node "$check" "${bflag[@]}" --time-limit "$bad" --url "file://$site/example.html" --out "$work/o" 2>&1) || rc=$?
+  log=$(node "$check" ${bflag[@]+"${bflag[@]}"} --time-limit "$bad" --url "file://$site/example.html" --out "$work/o" 2>&1) || rc=$?
   [ "$rc" = 2 ] || fail "webkit-pass AC-10: --time-limit '$bad': expected exit 2, got $rc"
   grep -qF -- "--time-limit must be a whole number of seconds above 0" <<<"$log" \
     || { echo "$log" >&2; fail "webkit-pass AC-10: --time-limit '$bad' isn't refused as an argument"; }
@@ -200,16 +200,16 @@ for _ in $(seq 50); do curl -fsS -o /dev/null "http://127.0.0.1:$port/example.ht
 run "AC-3: the example passes over http too" 0 "" "http://127.0.0.1:$port/example.html"
 run "AC-3: a 404 can't be judged" 2 "404" "http://127.0.0.1:$port/missing.html"
 rc=0
-log=$(PLAYWRIGHT_BROWSERS_PATH="$work/no-browsers" node "$check" "${bflag[@]}" --url "file://$site/example.html" --out "$work/o" 2>&1) || rc=$?
+log=$(PLAYWRIGHT_BROWSERS_PATH="$work/no-browsers" node "$check" ${bflag[@]+"${bflag[@]}"} --url "file://$site/example.html" --out "$work/o" 2>&1) || rc=$?
 [ "$rc" = 2 ] || { echo "$log" >&2; fail "AC-3: a browser that can't start: expected exit 2, got $rc"; }
 echo "ok - AC-3: a browser that can't start can't be judged"
 cp "$check" "$work/alone.mjs"
 rc=0
-log=$(node "$work/alone.mjs" "${bflag[@]}" --url "file://$site/example.html" --out "$work/o" 2>&1) || rc=$?
+log=$(node "$work/alone.mjs" ${bflag[@]+"${bflag[@]}"} --url "file://$site/example.html" --out "$work/o" 2>&1) || rc=$?
 [ "$rc" = 2 ] || { echo "$log" >&2; fail "AC-3: Playwright missing: expected exit 2, got $rc"; }
 grep -qi playwright <<<"$log" || fail "AC-3: Playwright missing: output doesn't say so"
 echo "ok - AC-3: Playwright missing can't be judged"
 rc=0
-node "$check" "${bflag[@]}" --url "file://$site/example.html" >/dev/null 2>&1 || rc=$?
+node "$check" ${bflag[@]+"${bflag[@]}"} --url "file://$site/example.html" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 2 ] || fail "AC-3: a missing --out: expected exit 2, got $rc"
 echo "ok - AC-3: bad arguments can't be judged"

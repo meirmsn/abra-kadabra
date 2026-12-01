@@ -9,7 +9,7 @@
 // Usage: node render-check.mjs [--browser chromium|webkit] [--time-limit <seconds>] --url <url> --out <dir>
 // Exit 0 = clean; 1 = findings; 2 = couldn't judge (bad arguments, no Playwright or browser, the
 // page didn't load or threw, anything failed mid-run, or the run outlasted its time limit, 300 s
-// unless given). Never a pass when it can't judge.
+// unless given, per attempt). Never a pass when it can't judge.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -52,20 +52,20 @@ if (!(Number.isInteger(limit) && limit > 0))
   );
 // No run hangs: a crashed browser can leave Playwright waiting forever, so a run that outlasts its
 // limit can't be judged. unref: a run that ends sooner isn't kept waiting for the timer.
-setTimeout(
-  () =>
-    cantJudge(
-      `the run passed its time limit of ${limit} s (a crashed or frozen page can hang it)`
-    ),
-  limit * 1000
-).unref();
+// The limit is per attempt: a WebKit rerun (below) gets its own. A page that crashed and then hung
+// the run is a crash, so it gets the rerun too.
+setTimeout(() => {
+  const msg = `the run passed its time limit of ${limit} s (a crashed or frozen page can hang it)`;
+  if (pageCrashed) failed(new Error(`the page crashed, then ${msg}`));
+  else cantJudge(msg);
+}, limit * 1000).unref();
 
 let browser;
 let pageCrashed = false; // set by any page's 'crash' event (open)
 // Anything that fails mid-run (a crashed page, a reading that throws inside the page) is "couldn't
 // judge", never "findings": exit 2 naming it, not node's default exit 1 with a stack.
 // Mitigation, not a fix: Playwright's WebKit on Linux (build 2359) crashes its page now and then,
-// about once in 100 to 120 page loads, only when the pressed-state rule presses buttons (a real
+// 7 times in about 270 whole runs, only when the pressed-state rule presses buttons (a real
 // press is the only way WebKit shows :active); the crash is WebKit's. So a WebKit page crash, seen
 // as the page's crash event or as Playwright's crash and closed-page errors, runs the whole check
 // once more in a fresh process, without waiting on the crashed browser, which can hang; a second

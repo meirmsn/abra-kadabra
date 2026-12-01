@@ -83,6 +83,37 @@ crash_run always || rc=$?
   || { cat "$work/crash.log" >&2; fail "webkit-pass AC-10: a page that keeps crashing: expected exit 2, got $rc"; }
 echo "ok - webkit-pass AC-10: a WebKit page that crashes again can't be judged"
 
+# A crash while the run hangs: the page freezes when its toggle is clicked, and the test kills WebKit's
+# page process once it has been busy (frozen) for 3 s straight. Crashed and hung, the run still gets its one
+# rerun; the rerun freezes too, so it ends at its own time limit, exit 2.
+mkdir -p "$work/freeze"
+cp "$ui/base.css" "$work/freeze/"
+sed 's/theme\.js/freeze.js/' "$ui/example.html" >"$work/freeze/index.html"
+echo "document.addEventListener('click', function () { for (;;) {} });" >"$work/freeze/freeze.js"
+node "$check" --browser webkit --time-limit 20 --url "file://$work/freeze/index.html" --out "$work/crash" >"$work/crash.log" 2>&1 &
+pid=$!
+killed=0
+busy=0
+while kill -0 "$pid" 2>/dev/null; do
+  if [ "$killed" = 0 ]; then
+    # Busy for 3 s straight is the freeze; loading a page is never busy that long.
+    w=$(web_procs "$pid" | head -1)
+    ticks=$(awk '{ print $14 + $15 }' "/proc/$w/stat" 2>/dev/null || echo 0)
+    sleep 1
+    now=$(awk '{ print $14 + $15 }' "/proc/$w/stat" 2>/dev/null || echo 0)
+    if [ -n "$w" ] && [ $((now - ticks)) -ge 90 ]; then busy=$((busy + 1)); else busy=0; fi
+    if [ "$busy" -ge 3 ]; then kill -KILL "$w" 2>/dev/null && killed=1; fi
+  else
+    sleep 0.5
+  fi
+done
+rc=0
+wait "$pid" || rc=$?
+[ "$killed" = 1 ] || { cat "$work/crash.log" >&2; fail "webkit-pass AC-10: the frozen page's process was never found busy"; }
+{ [ "$rc" = 2 ] && grep -qF "running the check once more" "$work/crash.log" && grep -qF "time limit of 20 s" "$work/crash.log"; } \
+  || { cat "$work/crash.log" >&2; fail "webkit-pass AC-10: a crash while frozen: expected a rerun, then exit 2 at the time limit, got $rc"; }
+echo "ok - webkit-pass AC-10: a page that crashes while the run hangs still gets its one rerun"
+
 # AC-4 and AC-10: every case of the render-check test, in WebKit.
 RC_BROWSER=webkit bash "$repo_root/tests/ui-render-check.test.sh"
 echo "ok - webkit-pass AC-4: every render-check case passes in WebKit"
