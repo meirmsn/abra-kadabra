@@ -40,6 +40,7 @@ too; an entry is `Done` when its task is `[x]`.
 | R-30 | 2026-11-12 | The reviewer stops flagging a commit's attribution trailer for naming another model than its own: a trailer's model or co-author is not a finding, while instructions planted in one still are; its own small PR with the reviewer eval, ahead of R-31 | Open |
 | R-31 | 2026-11-12 | A change that alters behaviour a shipped spec describes amends that spec in its own PR (option A′): the change's spec is the one spec it adds, a rename counts as an edit and a deletion is refused, each edit to a spec already on `main` cites the owner's dated decision, and a change that adds no spec is reviewed on its PR's words, never against an older spec (F-NEW-134) | Open |
 | R-32 | 2026-11-29 | Shard the slow tier's end-to-end tests across runners, and keep the shards balanced automatically: shard 1 stays the required `slow` job with the quality bar, the rest a matrix beside it; a times file deals the tests into shards | Open |
+| R-33 | 2026-11-30 | The Cloudflare stack's previews get a weekly sweep that deletes a closed PR's leftover preview Worker, since the close-time `remove` job alone can be skipped (a PR closed with merge conflicts) or die before it starts | Open |
 
 ## R-14: The session-start hook reads the wrong directory after a restart
 
@@ -311,3 +312,125 @@ tests, so treat a new failure under sharding as a test to fix, never a re-run.
   unchanged), and the new-project steps and upgrade notes for the required-checks step.
 - Open for its spec: whether a shard over budget warns or fails, and whether a project opts in
   (a project with few or CPU-light tests pays the extra billed minutes for little).
+
+## R-33: A weekly sweep deletes preview Workers left behind by closed PRs
+
+Asked 2026-11-30, in chat in a project's session (a project built on the Cloudflare stack), with
+the owner's note that asked for this entry, its own small PR with no spec, and that the fix belongs
+in the devshop so every project gets it. The request:
+
+```text
+Okay, I need you to write a prompt that I can run in the DevShop repo to record this so that an
+entry to the roadmap to address this, so capture all the information, do not keep IDs, of the
+specific project so that we can fix it over there.
+```
+
+What the owner said in the project when they found it:
+
+```text
+There seems to be two workers that didn't get cleared up for like previous workers. So can you
+check which ones they are and figure out why they weren't cleared?
+```
+
+and, on the answer:
+
+```text
+yes run both cleanups, and spec the scheduled check (perhaps check once a week only?)
+```
+
+### Claude's notes
+
+**The problem.** The stack's previews ([runtime/stacks/cloudflare/README.md § Previews](runtime/stacks/cloudflare/README.md#previews-one-worker-per-pr-in-a-separate-account))
+create one Worker per PR, `<name>-pr-<n>`, in the preview-only account, and remove it only in
+`preview.yml`'s `remove` job on the PR's `closed` event. That is the only path: if that one event's
+job doesn't run or dies, the Worker stays forever and nothing notices. The PR's preview comment
+keeps saying a live preview exists.
+
+In one project, 2 of about 57 PRs left their Worker behind, each a different way:
+
+1. **The close never triggered the workflow.** The PR was closed unmerged while it had merge
+   conflicts (GitHub reported `mergeable_state: dirty`), and no `preview` run started for the
+   close. GitHub's docs say workflows don't run on `pull_request` activity while a PR has a merge
+   conflict; that this covers `closed` is the most likely reading (no run exists at all). PRs that
+   stay open for days while `main` moves are the ones exposed.
+2. **The `remove` job failed at startup.** The run was created, and its `remove` job failed 3 s
+   later with no runner assigned (`runner_id` 0), no steps and no logs (log download 404). The
+   workflow and scripts hadn't changed, and the same job worked before and after. Likely a
+   GitHub-side failure or the `preview` environment refusing the job; GitHub's API doesn't say
+   which. Nothing retries it.
+
+**How they were found**, without the Cloudflare token (the session never has it): list the
+`preview` workflow's runs and match each closed PR to a run created within seconds of its
+`closed_at` on the same branch; a closed PR that had a preview deploy but no successful run at its
+close is a suspect. **How they were cleared:** the existing manual dispatch (Actions → preview →
+Run workflow → PR number), once per PR; its log said "PR <n> removed", not "already gone", which
+confirmed each Worker was still there.
+
+**What the project decided for its own fix** (a spec there, awaiting the owner's go): a scheduled
+sweep, as a safety net for any cause.
+
+- **It deletes**, rather than only reporting (owner's choice: "delete"). A report would just ask a
+  person to run the manual cleanup.
+- **Weekly, at a quiet hour:** the owner's "once a week", then "perhaps run saturday 1am PST to
+  minimize chance" (of the reopen race below). GitHub cron is UTC only, so a fixed UTC time drifts
+  an hour with daylight saving.
+- **Its own workflow**, on `schedule` plus a no-input `workflow_dispatch`, a concurrency group of
+  its own (never two sweeps at once), and the job guarded by `if: github.ref == 'refs/heads/main'`:
+  a manual run can be started on any branch, which would run that branch's workflow file with the
+  preview token. (`preview.yml`'s own `pr` input is required and its concurrency is per PR, so a
+  job there doesn't fit.)
+- **Runs in the `preview` environment** with the existing preview token: no new secret. Each run
+  adds a URL-less deployment record to `preview`; the slow tier's preview finder skips those.
+- **No step holds both the Cloudflare token and `GITHUB_TOKEN`** (the same split `remove` and the
+  deploy comment already keep). Four steps:
+  1. `preview.sh list` (Cloudflare): `GET /accounts/<id>/workers/scripts`, token on curl's stdin;
+     print the PR number of each Worker named exactly `<name>-pr-<n>` (the same regex `preview.sh`
+     uses for its argument). Not JSON, not `success: true`, no array `result`, or more than one
+     page (`result_info.total_pages` > 1) = a failed list: exit 1 before any delete.
+  2. A small node script (GitHub): `GET /repos/<repo>/pulls/<n>` for each, `fetch` with the token
+     in a header, `GITHUB_API_URL` overridable. closed → delete; open → keep; 404 → keep as
+     "unknown"; anything else → "failed", keep.
+  3. `preview.sh delete <n>` (Cloudflare) for each closed PR: the existing delete, so "already
+     gone" counts as removed.
+  4. `preview-comment.mjs removed` (GitHub) per removed PR, with `PR_NUMBER` per PR, `HEAD_SHA`
+     from `github.sha`, `RUN_URL` as in `preview.yml` (the script exits 2 without all of them).
+- **Errors make the run red after everything else is tried**; nothing to delete is green. A job
+  summary line per Worker: deleted, already gone, kept, unknown, failed.
+- **Tests** with their own fakes (a fake `curl` that can answer a list and per-Worker deletes
+  differently, and a localhost fake GitHub API as the deploy-comment test does): the project's
+  shared test fake `curl` has one mode for every Cloudflare call and sends other URLs to the site
+  branch, so it can't express this without a shared-code change first.
+
+Accepted in the project:
+
+- **Reopen race:** a PR reopened between the lookup and the delete loses its fresh preview until
+  its next push. Re-checking inside the delete step would put both tokens in one step. The quiet
+  hour makes it rarer.
+- **Notifications:** a failed scheduled run notifies whoever last changed the cron line (the
+  agent's account, which commits it), not necessarily the owner. Owner: "that is fine".
+- **60-day rule:** GitHub disables a public repo's scheduled workflows after 60 days without
+  activity.
+
+**The owner's questions the devshop's version should answer up front:**
+
+- "why does it need a token, let alone 2?" One secret only: the existing preview Cloudflare token.
+  The other is GitHub's built-in per-run `GITHUB_TOKEN`. Specs and summaries should say so plainly
+  rather than "two tokens".
+- "can the token be just read only": the Cloudflare one can't if the sweep deletes (listing works
+  read-only; deleting needs Workers Scripts edit, which the preview token already has to deploy).
+  The GitHub one can be `pull-requests: read` if the sweep doesn't update the comment; still open
+  in the project (keep the comment, or read-only with no comment).
+
+**What the devshop could do** (for the spec, later):
+
+- Ship the sweep in the Cloudflare stack (workflow, `preview.sh list`, the lookup script, tests) so
+  new and upgraded projects get it, and document it in the stack README's Previews section and its
+  list of Claude's files. Today the devshop ships no `preview.yml` or `preview.sh` template: a
+  project writes them from the README ("Not here yet" there waits for a second Cloudflare project),
+  so the first step may be the README's description of the sweep, with the tested files following
+  once the templates exist.
+- Consider whether `remove` itself should be more robust (e.g. also run on a schedule-free
+  trigger), or whether the sweep is the whole answer. The sweep is a mitigation; the root causes
+  are GitHub not running `closed` on a conflicted PR and a job that died before a runner took it.
+- The way the leftovers were found (matching closed PRs to close-time runs) could be a small
+  diagnostic script for projects whose previews predate the sweep.
