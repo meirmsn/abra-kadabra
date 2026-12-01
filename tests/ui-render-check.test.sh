@@ -186,8 +186,10 @@ log=$(node "$check" "${bflag[@]}" --time-limit 12 --url "file://$site/freeze.htm
 echo "ok - webkit-pass AC-10: a run that hangs ends at its time limit, can't be judged, in $browser"
 for bad in 0 -5 abc ''; do
   rc=0
-  node "$check" "${bflag[@]}" --time-limit "$bad" --url "file://$site/example.html" --out "$work/o" >/dev/null 2>&1 || rc=$?
+  log=$(node "$check" "${bflag[@]}" --time-limit "$bad" --url "file://$site/example.html" --out "$work/o" 2>&1) || rc=$?
   [ "$rc" = 2 ] || fail "webkit-pass AC-10: --time-limit '$bad': expected exit 2, got $rc"
+  grep -qF -- "--time-limit must be a whole number of seconds above 0" <<<"$log" \
+    || { echo "$log" >&2; fail "webkit-pass AC-10: --time-limit '$bad' isn't refused as an argument"; }
 done
 echo "ok - webkit-pass AC-10: a time limit that isn't a positive number of seconds can't be judged"
 run "AC-3: a page that doesn't load can't be judged" 2 "" "file://$site/missing.html"
