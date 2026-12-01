@@ -6,9 +6,10 @@
 // <main> that widens on desktop; text contrast as painted; 44 px controls; a pressed state on
 // buttons. Writes <width>-<theme>.png (webkit-<width>-<theme>.png in WebKit). WebKit comes from
 // scripts/ui/webkit.sh (spec specs/webkit-pass.md).
-// Usage: node render-check.mjs [--browser chromium|webkit] --url <url> --out <dir>
+// Usage: node render-check.mjs [--browser chromium|webkit] [--time-limit <seconds>] --url <url> --out <dir>
 // Exit 0 = clean; 1 = findings; 2 = couldn't judge (bad arguments, no Playwright or browser, the
-// page didn't load or threw, or anything failed mid-run). Never a pass when it can't judge.
+// page didn't load or threw, anything failed mid-run, or the run outlasted its time limit, 300 s
+// unless given). Never a pass when it can't judge.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,7 +29,7 @@ function cantJudge(msg) {
 }
 
 const USAGE =
-  'usage: render-check.mjs [--browser chromium|webkit] --url <url> --out <dir>';
+  'usage: render-check.mjs [--browser chromium|webkit] [--time-limit <seconds>] --url <url> --out <dir>';
 const args = process.argv.slice(2);
 const arg = (name) => {
   const i = args.indexOf(name);
@@ -43,25 +44,43 @@ if (!url || !out) cantJudge(USAGE);
 if (engine !== 'chromium' && engine !== 'webkit')
   cantJudge(`--browser must be chromium or webkit, not '${engine}'; ${USAGE}`);
 const shotPrefix = engine === 'chromium' ? '' : `${engine}-`;
+const limitArg = arg('--time-limit');
+const limit = limitArg === undefined ? 300 : Number(limitArg);
+if (!(Number.isInteger(limit) && limit > 0))
+  cantJudge(
+    `--time-limit must be a whole number of seconds above 0, not '${limitArg}'; ${USAGE}`
+  );
+// No run hangs: a crashed browser can leave Playwright waiting forever, so a run that outlasts its
+// limit can't be judged. unref: a run that ends sooner isn't kept waiting for the timer.
+setTimeout(
+  () =>
+    cantJudge(
+      `the run passed its time limit of ${limit} s (a crashed or frozen page can hang it)`
+    ),
+  limit * 1000
+).unref();
 
 let browser;
+let pageCrashed = false; // set by any page's 'crash' event (open)
 // Anything that fails mid-run (a crashed page, a reading that throws inside the page) is "couldn't
 // judge", never "findings": exit 2 naming it, not node's default exit 1 with a stack.
 // Mitigation, not a fix: Playwright's WebKit on Linux (build 2359) crashes its page now and then,
-// about once in 40 runs, seen only while a button is held pressed; the cause is inside WebKit and
-// unknown. So a WebKit page crash runs the whole check once more, in a fresh process; a second crash
-// can't be judged (spec specs/webkit-pass.md).
+// about once in 100 to 120 page loads, only when the pressed-state rule presses buttons (a real
+// press is the only way WebKit shows :active); the crash is WebKit's. So a WebKit page crash, seen
+// as the page's crash event or as Playwright's crash and closed-page errors, runs the whole check
+// once more in a fresh process, without waiting on the crashed browser, which can hang; a second
+// crash can't be judged (spec specs/webkit-pass.md).
 async function failed(e) {
   const msg = String(e?.message ?? e).split('\n')[0];
   if (
     engine === 'webkit' &&
-    /page crashed|page, context or browser has been closed/i.test(msg) &&
+    (pageCrashed ||
+      /page crashed|page, context or browser has been closed/i.test(msg)) &&
     !process.env.RENDER_CHECK_RETRIED
   ) {
     console.error(
       `render-check: WebKit's page crashed (${msg}); running the check once more`
     );
-    await browser?.close().catch(() => {});
     const again = spawnSync(process.execPath, process.argv.slice(1), {
       stdio: 'inherit',
       env: { ...process.env, RENDER_CHECK_RETRIED: '1' },
@@ -112,6 +131,9 @@ async function open(view, scheme) {
     colorScheme: scheme,
   });
   const page = await context.newPage();
+  page.on('crash', () => {
+    pageCrashed = true;
+  });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await load(page, errors, () => page.goto(url, { waitUntil: 'load' }));
@@ -124,6 +146,7 @@ async function load(page, errors, go) {
     response = await go();
   } catch (e) {
     if (
+      pageCrashed ||
       /page crashed|page, context or browser has been closed/i.test(e.message)
     )
       await failed(e);
