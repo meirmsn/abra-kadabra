@@ -52,6 +52,15 @@ found that `playwright.download.prss.microsoft.com` answers 403 through the prox
 - **A crash is "couldn't judge", never "findings":** one WebKit page crash was seen in two full
   test runs (the next run passed); today an unexpected Playwright error mid-run exits 1 with no rule
   named. The check exits 2 naming it, in both engines (the review, 2026-11-29).
+- **A WebKit page crash runs the check once more, and no run hangs (changed after the go):** while
+  building, WebKit's page crashed about once in 100 to 120 page loads, only when the check presses
+  buttons for the pressed-state rule (a real press is the only way WebKit shows that state); the
+  crash is WebKit's, and a real crash sometimes left Playwright waiting forever instead of failing.
+  So a WebKit page crash starts the whole check once more, a second crash can't be judged, and a time
+  limit (`--time-limit <seconds>`, default 300) ends a run that hangs with exit 2. Rejected: no
+  rerun, which would fail about every other devshop slow run for no fault of the page; skipping the
+  pressed-state rule in WebKit, which loses a rule (AC-4). The owner, 2026-12-01, choosing between
+  "try once more" and "never retry": "1".
 - **The opt-in is one devshop script, called by the slow tier:** `scripts/ui/webkit.sh`, a
   devshop-owned optional contract item, makes WebKit launchable for the Playwright the project has
   installed. The project's `scripts/check-slow.sh` calls it just before
@@ -130,7 +139,9 @@ found that `playwright.download.prss.microsoft.com` answers 403 through the prox
   meet passed the spec check and the spec review, and the reviewer failed the PR for it — verified
   by review: the row.
 - **AC-10** In either engine, a browser or page crash or any other unexpected Playwright error
-  during the run exits 2 naming it, never 1 or 0.
+  during the run exits 2 naming it, never 1 or 0, and a run that outlasts its time limit exits 2
+  naming the limit; a WebKit page crash first runs the whole check once more, and only a second
+  crash exits 2 (owner, 2026-12-01: "1").
 
 ## Out of scope
 

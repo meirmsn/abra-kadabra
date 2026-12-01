@@ -59,7 +59,8 @@ baseline sets these once (`button`, `.btn`, `:active`, `aria-busy`); don't redo 
   screenshots in the PR. In a project without `scripts/ui/webkit.sh` it can't be met: opt in first,
   or the item goes back to the owner before the go. Playwright's WebKit on Linux is close to Safari,
   not Safari: its screenshot is evidence, and the owner's own Safari stays the final check.
-- Either exits 2 when it can't judge; that's never a pass.
+- Either exits 2 when it can't judge; that's never a pass. The render check also exits 2 when a run
+  outlasts `--time-limit` (300 s unless given), and in WebKit a page crash first runs it once more.
 - **The PR** carries the six screenshots it writes (`<width>-<theme>.png`), pinned to the commit.
 
 ## Design direction (once per product)

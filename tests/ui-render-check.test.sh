@@ -174,6 +174,22 @@ run "AC-3: a page that throws can't be judged" 2 "boom" "file://$site/throws.htm
 echo "document.addEventListener('click', function () { document.body.remove(); });" >"$site/drop.js"
 variant drop "s.replace('theme.js', 'drop.js')"
 run "webkit-pass AC-10: an error mid-run can't be judged, in $browser" 2 "can't judge" "file://$site/drop.html"
+# A run that hangs (here the page freezing when the toggle is clicked) ends at its time limit,
+# well before Playwright's own 30 s action timeout could fail it another way.
+echo "document.addEventListener('click', function () { for (;;) {} });" >"$site/freeze.js"
+variant freeze "s.replace('theme.js', 'freeze.js')"
+rc=0
+start=$SECONDS
+log=$(node "$check" "${bflag[@]}" --time-limit 12 --url "file://$site/freeze.html" --out "$work/freeze" 2>&1) || rc=$?
+{ [ "$rc" = 2 ] && grep -qF "time limit of 12 s" <<<"$log"; } || { echo "$log" >&2; fail "webkit-pass AC-10: a hung run: expected exit 2 naming the time limit, got $rc"; }
+[ $((SECONDS - start)) -lt 25 ] || fail "webkit-pass AC-10: a hung run took $((SECONDS - start)) s to end, with a 12 s limit"
+echo "ok - webkit-pass AC-10: a run that hangs ends at its time limit, can't be judged, in $browser"
+for bad in 0 -5 abc ''; do
+  rc=0
+  node "$check" "${bflag[@]}" --time-limit "$bad" --url "file://$site/example.html" --out "$work/o" >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 2 ] || fail "webkit-pass AC-10: --time-limit '$bad': expected exit 2, got $rc"
+done
+echo "ok - webkit-pass AC-10: a time limit that isn't a positive number of seconds can't be judged"
 run "AC-3: a page that doesn't load can't be judged" 2 "" "file://$site/missing.html"
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$site" >/dev/null 2>&1 &
