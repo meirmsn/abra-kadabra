@@ -27,45 +27,59 @@ This change covers the general gap, for any tool. Today's wording has two holes:
 
 ## Decisions
 
-- **Prose only, in the two places a spec is written and reviewed:** the intent skill's § 3 (the
-  writer tries, in this session, anything an item needs beyond the repo's code) and § 4 (the
-  reviewer's attack list gains "items needing something the session lacks", as a backstop), and one
-  phrase in the spec template's comment. The writer tries, not the reviewer: the reviewer is a
-  read-only helper that can name a need but can't be relied on to launch a browser. Rejected: a
-  required `## Needs` section enforced by `spec-check.py` (a section most specs would fill with
-  "none", and projects' CI would need an exemption for older specs), and a probe script over a
-  fixed list of kinds (it goes stale and misses the next unusual need: a device, a key). If the gap
-  shows up a third time after this, the `## Needs` section is the next step. (Adversarial review of
+- **Prose only, where a spec is written and reviewed:** the spec template's comment under
+  Acceptance items holds the rule (the writer tries, in this session, anything an item needs beyond
+  the repo); the intent skill's § 3 points to it, and its § 4 gives the spec-review helper "items
+  needing what the session lacks" to attack, as a backstop. The writer tries, not the helper: the
+  helper is read-only and can name a need but can't be relied on to launch a browser. Rejected: a
+  required `## Needs` section enforced by `spec-check.py` (most specs would fill it with "none", and
+  projects' CI would need an exemption for older specs), and a probe script over a fixed list of
+  kinds (it goes stale and misses the next unusual need: a device, a key). (Adversarial review of
   the options, 2026-12-02; the owner, 2026-12-02: "Sounds good!")
-- **No check script, so no proven-to-fail test:** CLAUDE.md exempts prose. The check written
-  first is a before/after run instead: a fresh spec-review helper gets a synthetic spec with a
-  WebKit-screenshot item, in this Chromium-only container, with today's wording, then with the new
-  wording. Both results go in the PR's evidence. (Claude, 2026-12-02, told to the owner before
-  their "Sounds good!")
+- **The rule's detail lives in the template, not the skill:** the intent skill is at its one-page
+  budget (60 lines, 588 of 600 words, `scripts/skills-check.py`), and § 3 already says to fill the
+  template "as its comments say". The skill gains only a pointer of a few words. Rejected: trimming
+  other rules out of the skill to make room. (Claude, after the spec review, 2026-12-02)
+- **What "try" means:** once, without side effects: a browser or device launch, a command's
+  presence, a credential's presence (never its use), a read-only call to a host. What the repo's
+  own scripts install counts as available (a project that opted in to WebKit has it). A need the
+  session lacks, or can't try safely, goes back to the owner before the go. A need only CI has (a
+  deploy token, a preview host) is named as such in the item, so the owner sees it before the go.
+  (Claude, after the spec review, 2026-12-02)
+- **No check script, so no proven-to-fail test:** CLAUDE.md exempts prose. The check is a
+  before/after demonstration instead (AC-5). One run of each wording shows the change works; it
+  doesn't prove a rate. (Claude, 2026-12-02, told to the owner before their "Sounds good!")
+- **If the gap shows up again,** it gets a new `FINDINGS.md` row naming this spec. A third
+  occurrence is when the `## Needs` section is reconsidered.
 - **The finding's row is deleted in this PR** (FINDINGS.md rules: a fixed row goes).
 
 ## Acceptance items
 
 - **AC-1** `runtime/skills/intent/SKILL.md` § 3 says an item that can't be tested or done in this
-  session goes back to the owner, never reworded; and that before the go, the writer tries once,
-  in the session, anything an item needs beyond the repo's code (a browser engine, a device, a
-  service, a credential, a host) — verified by review: the diff
-- **AC-2** The same file's § 4 lists "items needing something the session lacks" among what the
+  session goes back to the owner, and points to trying it first as the template says — verified by
+  review: the diff
+- **AC-2** The same file's § 4 lists items needing what the session lacks among what the
   spec-review helper attacks — verified by review: the diff
 - **AC-3** `runtime/templates/spec.md`'s comment under Acceptance items says every item is
-  checkable from the repo with the tools the session has — verified by review: the diff
+  checkable from the repo with what the session has or the repo's own scripts install; that before
+  the go, the writer tries once, without side effects, anything an item needs beyond that (a
+  browser engine, a device, a service, a credential, a host); that a need the session lacks or
+  can't try safely goes back to the owner before the go; and that a need only CI has is named in
+  the item — verified by review: the diff
 - **AC-4** `FINDINGS.md` has no row `F-2026-11-30-spec-item-session-cant-meet` — verified by
   review: the diff
-- **AC-5** The PR's evidence has the before/after run: a fresh spec-review helper, given a
-  synthetic spec whose item asks for a WebKit screenshot, in a session without WebKit, with the old
-  and the new wording, and what each run said about that item — verified by review: the PR body
-- **AC-6** `tests/skills-check.test.sh` still passes on the intent skill, and
-  `spec-check.py runtime/templates/spec.md` still fails on the unfilled template as before —
-  verified by review: both outputs in the PR's evidence
+- **AC-5** The PR's evidence shows, in this session (Chromium only, no WebKit opt-in): the
+  writer's try of a WebKit launch and its failure; and a fresh spec-review helper, given a synthetic
+  spec whose item asks for a WebKit screenshot in a project without the opt-in, run with the old
+  and with the new wording, and what each run said about that item — verified by review: the PR
+  body
+- **AC-6** `scripts/skills-check.py runtime` prints no warning for the intent skill, and
+  `spec-check.py runtime/templates/spec.md` still fails on the unfilled template — verified by
+  review: both outputs in the PR's evidence
 
 ## Out of scope
 
 - A `## Needs` section or any new `spec-check.py` rule; a probe script.
-- Checking CI's config for each need: CI runs the same scripts the session does.
+- A step that reads CI's config for each need: a need only CI has is named in the item instead.
 - Changing the reviewer (`runtime/reviewer/`) or how it reviews PRs.
 - The WebKit opt-in itself (`specs/webkit-pass.md`).
