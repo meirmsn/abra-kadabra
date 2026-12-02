@@ -48,7 +48,20 @@ baseline sets these once (`button`, `.btn`, `:active`, `aria-busy`); don't redo 
   overflow, contrast as painted, 44 px targets, the pressed state, the toggle and a widening
   `<main>`. It needs Playwright pinned in the project's `package.json` and that version's Chromium
   installed in the slow CI job (`npx playwright install --with-deps chromium`).
-- Either exits 2 when it can't judge; that's never a pass.
+- **WebKit pass, opt-in** ([spec](../../specs/webkit-pass.md)): for a project where Safari matters,
+  `scripts/check-slow.sh` runs `scripts/ui/webkit.sh`, then the render check again with
+  `--browser webkit`: every rule, in WebKit, writing `webkit-<width>-<theme>.png`. `webkit.sh`
+  makes WebKit launch for the project's pinned Playwright (about 30 s and 300 MB the first time in a
+  fresh container or CI runner, then only a launch check); it needs root or passwordless sudo when
+  WebKit's system libraries are missing. A project that doesn't opt in pays nothing.
+- **A spec item asking for a WebKit (Safari) screenshot** is met in a session by
+  `scripts/ui/webkit.sh`, then `render-check.mjs --browser webkit`, with its `webkit-*`
+  screenshots in the PR. In a project without `scripts/ui/webkit.sh` it can't be met: opt in first,
+  or the item goes back to the owner before the go. Playwright's WebKit on Linux is close to Safari,
+  not Safari: its screenshot is evidence, and the owner's own Safari stays the final check.
+- Either exits 2 when it can't judge; that's never a pass. The render check also exits 2 when a run
+  outlasts `--time-limit` (300 s unless given, per attempt), and in WebKit a page crash first runs
+  it once more.
 - **The PR** carries the six screenshots it writes (`<width>-<theme>.png`), pinned to the commit.
 
 ## Design direction (once per product)

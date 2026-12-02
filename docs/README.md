@@ -203,6 +203,8 @@ One file per change in [`specs/`](../specs), kept after merge as context (TARGET
   fixed (R-23).
 - [`ui-baseline.md`](../specs/ui-baseline.md): every web app starts from a design baseline, phone
   first, light and dark.
+- [`webkit-pass.md`](../specs/webkit-pass.md): a project that opts in gets WebKit in its sessions
+  and CI, and a WebKit pass of the render check in its slow tier.
 
 ## The install
 
