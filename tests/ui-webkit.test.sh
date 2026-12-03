@@ -23,6 +23,7 @@ trap cleanup EXIT
 #   browser, deps    present once "downloaded" / "installed"; launch needs both
 #   fail-download, fail-deps, never-launches    make that step fail
 #   stall-download, stall-deps, stall-launch    make that step print a line, then never return
+#   stall-deps-ignores-term  the system-library install also ignores SIGTERM
 #   stall-launch-detached    the launch also leaves a detached child holding its output open
 #   calls            one line per CLI call: its arguments and the PLAYWRIGHT_BROWSERS_PATH it saw
 project() {
@@ -59,10 +60,12 @@ state=$(cd "$(dirname "$0")/../.." && pwd)/state
 echo "cli $* PWB=${PLAYWRIGHT_BROWSERS_PATH-unset}" >>"$state/calls"
 case "$*" in
   'install webkit')
-    [ ! -e "$state/stall-download" ] || { echo 'Downloading WebKit 26.6 from https://example.com/webkit.zip'; sleep 1000; }
+    [ ! -e "$state/stall-download" ] || { printf 'Downloading WebKit 26.6 from https://example.com/webkit.zip\n|10%% of 90 MiB\r|20%% of 90 MiB\r'; sleep 1000; }
     [ ! -e "$state/fail-download" ] || { echo 'Error: Download failed: server returned code 403' >&2; exit 1; }
     touch "$state/browser" ;;
   'install-deps webkit')
+    # A step that ignores SIGTERM (as a process busy closing a browser may): only the KILL after it ends it.
+    [ ! -e "$state/stall-deps-ignores-term" ] || { trap '' TERM; echo 'Get:9 still going'; while :; do sleep 1; done; }
     [ ! -e "$state/stall-deps" ] || { echo 'Get:9 http://archive.example.com/ubuntu noble/main libgstreamer1.0-0'; sleep 1000; }
     [ ! -e "$state/fail-deps" ] || { echo 'E: Could not get lock /var/lib/dpkg/lock-frontend' >&2; exit 100; }
     touch "$state/deps" ;;
@@ -162,9 +165,11 @@ stalled() { # stalled <name> <flag> <text the output must name> [state files pre
   grep -qF -- "within the time limit of 3 s" <<<"$log" || { echo "$log" >&2; fail "stalled step: $name: output doesn't name the time limit"; }
 }
 stalled "the download" stall-download "the WebKit download for Playwright 1.63.0 didn't finish"
-grep -qF "https://example.com/webkit.zip" <<<"$log" || { echo "$log" >&2; fail "stalled step: the download: output doesn't carry the step's last line"; }
+{ grep -qF "its last line: |20% of 90 MiB" <<<"$log" && ! grep -qF "10% of" <<<"$log"; } \
+  || { echo "$log" >&2; fail "stalled step: the download: output doesn't carry the step's last progress update alone"; }
 stalled "the system-library install" stall-deps "installing WebKit's system libraries didn't finish" browser
 grep -qF "libgstreamer1.0-0" <<<"$log" || { echo "$log" >&2; fail "stalled step: the system-library install: output doesn't carry the step's last line"; }
+stalled "a system-library install that ignores SIGTERM" stall-deps-ignores-term "installing WebKit's system libraries didn't finish" browser
 stalled "the launch" stall-launch "launching WebKit didn't finish" browser deps
 stalled "a launch whose detached child holds its output" stall-launch-detached "launching WebKit didn't finish" browser deps
 if command -v flock >/dev/null; then
@@ -185,11 +190,20 @@ if command -v flock >/dev/null; then
   wait "$holder" 2>/dev/null || true
   [ -z "$(calls "$p")" ] || { calls "$p" >&2; fail "stalled step: the lock: launched or installed without the lock"; }
 fi
-for bad in 0 -5 abc ''; do
+for bad in 0 -5 abc 007 100000; do
   GO_OPTS="--time-limit $bad" go "--time-limit '$bad'" "$work/fresh" 2 "--time-limit needs"
 done
+# An empty value, and the option last with no value, called directly (GO_OPTS can't carry '').
+for args in "--time-limit|" "--time-limit"; do
+  IFS='|' read -r -a argv <<<"$args"
+  [ "$args" = "--time-limit|" ] && argv+=("")
+  rc=0
+  log=$(timeout 60 "$script" "$work/fresh" "${argv[@]}" 2>&1 </dev/null) || rc=$?
+  { [ "$rc" = 2 ] && grep -qF -- "--time-limit needs" <<<"$log"; } \
+    || { echo "$log" >&2; fail "--time-limit with an empty or missing value: expected exit 2 naming it, got $rc"; }
+done
 GO_OPTS="$work/fresh" go "a second project root" "$work/fresh" 2 "one project root"
-GO_OPTS="--time-limit 60" go "stalled step (contrast): a run inside its time limit" "$work/fresh" 0 "WebKit 26.6 launches"
+GO_OPTS="--time-limit 1 --time-limit 60" go "stalled step (contrast): a run inside its time limit (the last --time-limit counts)" "$work/fresh" 0 "WebKit 26.6 launches"
 echo "ok - a stalled download, system-library install, launch or lock exits 2 at --time-limit naming the step; a bad --time-limit exits 2"
 
 # AC-3: the project's own Playwright installs, into the browsers folder the caller set; nothing else.

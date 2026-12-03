@@ -176,7 +176,7 @@ item: scripts/ui/webkit.sh
 owner: devshop
 when: optional
 check: executable
-must: Makes WebKit launch for the project's installed, lockfile-pinned Playwright, downloading it and its system libraries only when missing; `scripts/ui/webkit.sh [project root]`, exit 0 with WebKit's version, 2 naming why it can't. Its presence and its call before the WebKit render check are the project's opt-in to the WebKit pass.
+must: Makes WebKit launch for the project's installed, lockfile-pinned Playwright, downloading it and its system libraries only when missing; `scripts/ui/webkit.sh [--time-limit <seconds>] [project root]` (one limit for the whole run, default 300 s), exit 0 with WebKit's version, 2 naming why it can't, or naming the step still running at the time limit. Its presence and its call before the WebKit render check are the project's opt-in to the WebKit pass.
 for: `scripts/check-slow.sh` in a project that opted in to the WebKit pass; a session that needs a WebKit screenshot
 
 item: scripts/ui/design-md-check.mjs

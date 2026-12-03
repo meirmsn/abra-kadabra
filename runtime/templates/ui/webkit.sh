@@ -28,7 +28,7 @@ root=
 while [ $# -gt 0 ]; do
   case $1 in
     --time-limit)
-      [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || die "--time-limit needs a whole number of seconds above 0, not '${2:-}' ($usage)"
+      [[ ${2:-} =~ ^[1-9][0-9]{0,4}$ ]] || die "--time-limit needs a whole number of seconds from 1 to 99999, not '${2:-}' ($usage)"
       limit=$2
       shift 2
       ;;
@@ -61,7 +61,7 @@ browsers=${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwrig
 if command -v flock >/dev/null; then
   mkdir -p "$browsers" 2>/dev/null || die "can't create the browsers folder $browsers"
   exec 9>"$browsers/.webkit-sh.lock" || die "can't open the lock $browsers/.webkit-sh.lock"
-  flock -w "$limit" 9 || die "another webkit.sh run held $browsers/.webkit-sh.lock for the whole time limit of $limit s (--time-limit)"
+  flock -w "$((deadline - SECONDS))" 9 || die "another webkit.sh run held $browsers/.webkit-sh.lock for the whole time limit of $limit s (--time-limit)"
 fi
 
 steplog=$(mktemp) || die "can't create a temporary file"
@@ -80,7 +80,7 @@ step() {
   out=$(cat "$steplog")
   if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
     [ "$t" -ge "$cap" ] \
-      || die "$what didn't finish within the time limit of $limit s (--time-limit); its last line: $(grep -v '^[[:space:]]*$' <<<"$out" | tail -1)"
+      || die "$what didn't finish within the time limit of $limit s (--time-limit); its last line: $(tr '\r' '\n' <<<"$out" | grep -v '^[[:space:]]*$' | tail -1 | cut -c1-200)"
     return 124
   fi
   return "$rc"
