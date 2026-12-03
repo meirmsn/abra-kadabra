@@ -205,6 +205,8 @@ One file per change in [`specs/`](../specs), kept after merge as context (TARGET
   first, light and dark.
 - [`webkit-pass.md`](../specs/webkit-pass.md): a project that opts in gets WebKit in its sessions
   and CI, and a WebKit pass of the render check in its slow tier.
+- [`webkit-time-limit.md`](../specs/webkit-time-limit.md): `webkit.sh` ends at one time limit and
+  names the stalled step, instead of hanging a slow tier on a crawling mirror.
 
 ## The install
 
