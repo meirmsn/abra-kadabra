@@ -1,6 +1,6 @@
 # A spec item the session can't meet goes back to the owner before the go
 
-**Go:** pending
+**Go:** "Go" (owner, 2026-12-03)
 
 ## Intent
 
