@@ -35,6 +35,20 @@ m=false r=false
 jq -n --argjson m $m --argjson r $r '{allow_squash_merge: true, allow_merge_commit: $m, allow_rebase_merge: $r}'
 EOF
 chmod +x "$work/bin/gh"
+# A wrapper rm first on PATH that runs the next rm after its own PATH entry, as a cloud platform's
+# rm stand-in does: the missing-gh case below must build a PATH such a wrapper still works in.
+cat >"$work/bin/rm" <<'EOF'
+#!/bin/sh
+found=
+IFS=:
+for d in $PATH; do
+  if [ -n "$found" ] && [ -x "$d/rm" ]; then exec "$d/rm" "$@"; fi
+  [ "$d/rm" -ef "$0" ] && found=1
+done
+echo "rm: command not found" >&2
+exit 127
+EOF
+chmod +x "$work/bin/gh" "$work/bin/rm"
 export PATH="$work/bin:$PATH"
 export GH_DIR="$work/gh"
 mkdir -p "$GH_DIR"
@@ -203,13 +217,19 @@ g remote set-url origin https://github.com/example/app.git
 [ "$(g rev-parse HEAD)" = "$before" ] || fail "a refused upload moved the branch"
 ok "a state the screenshots can't be tied to fails closed: uncommitted, detached, no GitHub origin"
 
-mkdir -p "$work/nogh"  # every tool on PATH but gh (CI runners keep gh in /usr/bin)
+# The PATH without gh (CI runners keep gh in /usr/bin): each entry mirrored in order, holding every
+# tool but gh, so every copy of a tool stays and a wrapper that runs the next copy on PATH finds it.
+nogh_path='' i=0
 IFS=: read -ra dirs <<<"$PATH"
 for d in "${dirs[@]}"; do
+  [ -n "$d" ] || continue
+  m="$work/nogh/$i"; i=$((i + 1)); mkdir -p "$m"
   for t in "$d"/*; do
-    n=${t##*/}; [ "$n" = gh ] || [ -e "$work/nogh/$n" ] || [ ! -x "$t" ] || ln -s "$t" "$work/nogh/$n"
+    n=${t##*/}; [ "$n" = gh ] || [ ! -x "$t" ] || ln -s "$t" "$m/$n"
   done
+  nogh_path+="${nogh_path:+:}$m"
 done
-PATH="$work/nogh" NAME="no gh" run 2 "$work/shots/01-add-item.png"; names "gh not found"
+if PATH="$nogh_path" bash -c 'command -v gh' >/dev/null; then fail "gh is still on the PATH built without it"; fi
+PATH="$nogh_path" NAME="no gh" run 2 "$work/shots/01-add-item.png"; names "gh not found"
 ok "a missing gh fails closed"
 echo "PASS: pr-assets.sh"
