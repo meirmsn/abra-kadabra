@@ -36,9 +36,9 @@ Name it in your first reply, for the owner to correct.
 - Fill `/opt/devshop-current/templates/spec.md` into `specs/<change>.md` as its comments say.
   `specs/` holds spec files only, one per change: the reviewer takes the one `specs/**.md` file a
   change touches as its spec, and anything else there makes the review could-not-run.
-- Capture decisions when the owner makes them, not turn by turn. An item that can't be tested or
-  done goes back to the owner, never reworded. What only the owner can confirm, or is true only
-  after the merge, goes in Decisions.
+- Capture decisions when the owner makes them, not turn by turn. An item this session can't test or
+  do (try it first) goes back to the owner, never reworded. What only the owner can confirm, or is
+  true only after the merge, goes in Decisions.
 - Run `/opt/devshop-current/scripts/spec-check.py specs/<change>.md` until it passes. Commit and
   push the draft as you go; nothing is built before the "go".
 
@@ -46,9 +46,9 @@ Name it in your first reply, for the owner to correct.
 
 Give a fresh read-only helper (the `Plan` agent type) only the spec's path and the owner's own
 words, and have it attack the spec: its match to the intent and the recorded decisions; ambiguity;
-untestable items; missing edge cases and failure modes; scope added; literal code against the
-codebase. Its findings are claims to check: fix what you're sure of; the rest go to the owner as
-questions. (A mitigation until the independent reviewer reviews specs.)
+untestable items; items needing what the session lacks; missing edge cases and failure modes; scope
+added; literal code against the codebase. Its findings are claims to check: fix what you're sure of;
+the rest go to the owner as questions. (A mitigation until the independent reviewer reviews specs.)
 
 ## 5. The "go"
 
