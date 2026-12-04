@@ -71,8 +71,10 @@ trap 'rm -f "$steplog"' EXIT
 # ("-": no cap of its own) and never past the run's time limit, and returns its exit status (124
 # when it reached <cap>). Stopped with the run's time limit reached ($SECONDS at the deadline: the
 # step was given exactly the time left), the run ends: exit 2 naming <what> and the step's last line.
+# A step that exits 124 or 137 on its own, before its cap and the deadline, ends the run the same
+# way, saying so.
 step() {
-  local what=$1 cap=$2 left=$((deadline - SECONDS)) t rc=0
+  local what=$1 cap=$2 start=$SECONDS left=$((deadline - SECONDS)) t rc=0 last
   shift 2
   [ "$left" -gt 0 ] || die "no time left for $what within the time limit of $limit s (--time-limit)"
   t=$left
@@ -80,8 +82,11 @@ step() {
   timeout -k 5 "$t" "$@" </dev/null >"$steplog" 2>&1 || rc=$?
   out=$(cat "$steplog")
   if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+    last=$(tr '\r' '\n' <<<"$out" | grep -v '^[[:space:]]*$' | tail -1 | cut -c1-200)
     [ "$SECONDS" -lt "$deadline" ] \
-      || die "$what didn't finish within the time limit of $limit s (--time-limit); its last line: $(tr '\r' '\n' <<<"$out" | grep -v '^[[:space:]]*$' | tail -1 | cut -c1-200)"
+      || die "$what didn't finish within the time limit of $limit s (--time-limit); its last line: $last"
+    [ $((SECONDS - start)) -ge "$t" ] \
+      || die "$what didn't finish: it exited $rc on its own, before the time limit of $limit s; its last line: $last"
     return 124
   fi
   return "$rc"

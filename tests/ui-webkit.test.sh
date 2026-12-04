@@ -29,6 +29,7 @@ trap cleanup EXIT
 #   fail-download, fail-deps, never-launches    make that step fail
 #   stall-download, stall-deps, stall-launch    make that step print a line, then never return
 #   stall-deps-ignores-term  the system-library install also ignores SIGTERM
+#   exit124-download, exit137-deps    that step exits 124 / 137 on its own, at once
 #   stall-launch-detached    the launch also leaves a detached child holding its output open
 #   calls            one line per CLI call: its arguments and the PLAYWRIGHT_BROWSERS_PATH it saw
 project() {
@@ -65,12 +66,14 @@ state=$(cd "$(dirname "$0")/../.." && pwd)/state
 echo "cli $* PWB=${PLAYWRIGHT_BROWSERS_PATH-unset}" >>"$state/calls"
 case "$*" in
   'install webkit')
+    [ ! -e "$state/exit124-download" ] || { echo 'Downloading WebKit 26.6: worker timed out'; exit 124; }
     [ ! -e "$state/stall-download" ] || { printf 'Downloading WebKit 26.6 from https://example.com/webkit.zip\n|10%% of 90 MiB\r|20%% of 90 MiB\r'; sleep 1000; }
     [ ! -e "$state/fail-download" ] || { echo 'Error: Download failed: server returned code 403' >&2; exit 1; }
     touch "$state/browser" ;;
   'install-deps webkit')
     # A step that ignores SIGTERM (as a process busy closing a browser may): only the KILL after it ends it.
     [ ! -e "$state/stall-deps-ignores-term" ] || { trap '' TERM; echo 'Get:9 still going'; while :; do sleep 1; done; }
+    [ ! -e "$state/exit137-deps" ] || { echo 'dpkg: killed'; exit 137; }
     [ ! -e "$state/stall-deps" ] || { echo 'Get:9 http://archive.example.com/ubuntu noble/main libgstreamer1.0-0'; sleep 1000; }
     [ ! -e "$state/fail-deps" ] || { echo 'E: Could not get lock /var/lib/dpkg/lock-frontend' >&2; exit 100; }
     touch "$state/deps" ;;
@@ -180,7 +183,19 @@ stalled "a stalled system-library install" stall-deps "installing WebKit's syste
 grep -qF "libgstreamer1.0-0" <<<"$log" || { echo "$log" >&2; fail "webkit-time-limit AC-2: a stalled system-library install: output doesn't carry the step's last line"; }
 stalled "a system-library install that ignores SIGTERM" stall-deps-ignores-term "installing WebKit's system libraries didn't finish" browser
 stalled "a stalled launch" stall-launch "launching WebKit didn't finish" browser deps
-echo "ok - webkit-time-limit AC-2: a stalled download, system-library install (even one ignoring SIGTERM) or launch ends by the limit plus 8 s, exit 2 naming the step, the limit and its last line"
+# A step that exits 124 or 137 on its own, long before the limit, is a step that didn't finish, said
+# as such (the spec's "How a step is stopped").
+for c in "exit124-download|the WebKit download for Playwright 1.63.0 didn't finish: it exited 124 on its own|Downloading WebKit 26.6: worker timed out" \
+  "exit137-deps|installing WebKit's system libraries didn't finish: it exited 137 on its own|dpkg: killed"; do
+  IFS='|' read -r flag needle lastline <<<"$c"
+  p="$work/$flag"
+  project "$p" 1.63.0 1.63.0
+  touch "$p/state/$flag"
+  [ "$flag" != exit137-deps ] || touch "$p/state/browser"
+  GO_LIMIT=20 GO_OPTS="--time-limit 60" go "webkit-time-limit AC-2: $flag" "$p" 2 "$needle"
+  grep -qF "its last line: $lastline" <<<"$log" || { echo "$log" >&2; fail "webkit-time-limit AC-2: $flag: output doesn't carry the step's last line"; }
+done
+echo "ok - webkit-time-limit AC-2: a stalled download, system-library install (even one ignoring SIGTERM) or launch ends by the limit plus 8 s, exit 2 naming the step, the limit and its last line; one exiting 124 or 137 on its own says so"
 stalled "a launch whose detached child holds its output" stall-launch-detached "launching WebKit didn't finish" browser deps
 if command -v flock >/dev/null; then
   flock -n "$PLAYWRIGHT_BROWSERS_PATH/.webkit-sh.lock" true \
