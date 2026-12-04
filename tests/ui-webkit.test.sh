@@ -15,6 +15,11 @@ work=$(mktemp -d)
 cleanup() {
   local f
   for f in "$work"/*/state/detached.pid; do [ ! -f "$f" ] || kill "$(cat "$f")" 2>/dev/null || true; done
+  # A run that go's own limit killed leaves its step and the step's timeout running (they have a
+  # process group of their own): kill whatever still works inside $work.
+  for f in /proc/[0-9]*/cwd; do
+    case $(readlink "$f" 2>/dev/null) in "$work"/*) f=${f#/proc/} && kill -KILL "${f%/cwd}" 2>/dev/null || true ;; esac
+  done
   rm -rf "$work"
 }
 trap cleanup EXIT
