@@ -1,6 +1,6 @@
 # WebKit setup stops at one time limit instead of hanging the slow tier
 
-**Go:** pending
+**Go:** "go" (owner, 2026-12-04, answering "Should I go with A + H now (say \"go\") and write G's spec right after?": A, one time limit inside `webkit.sh`; H, a time limit on the slow job's setup step; G, the Playwright image, in its own spec next)
 
 ## Intent
 
@@ -12,9 +12,11 @@ stalled step fails within a time the tier can afford and names its cause (exit 2
 contract), instead of hanging the tier. The test feeds it a stalled step, its mutants are killed,
 and the test is never skipped or loosened.
 
-What the run's log shows:
+What the run's log shows. It names the step only by elimination, because `webkit.sh`'s output is
+captured and was never printed:
 
-- That afternoon the runner's apt mirror was slow. The job's setup step logged "Fetched 21.5 MB in
+- That afternoon the runner's apt mirror was slow. The job's setup step, 90 s before the WebKit
+  test, logged "Fetched 21.5 MB in
   2min 24s (149 kB/s)", where the morning's run 46841759648 logged "Fetched 21.5 MB in 1s
   (14.7 MB/s)".
 - The WebKit test printed nothing between 15:04:53 and the cancel at 15:15:40, because
@@ -22,8 +24,12 @@ What the run's log shows:
 - The orphans left were one bash → `timeout` → `node` chain. That fits `playwright install-deps
 webkit` under `timeout 900`: its apt runs under sudo, which resets the environment the runner uses
   to find orphans.
-- It rules out a stalled launch, which would have ended at 120 s, and a stalled download, whose
-  forked download child would have been a second `node`.
+- It rules out a stalled launch: Playwright catches SIGTERM without exiting, so the old
+  `timeout 120` couldn't end it, but Playwright's own 180 s launch limit would have, well before
+  the 647 s seen, and its detached WebKit processes would have been in the orphan list. It also
+  rules out a stalled download, whose forked download child would have been a second `node`.
+- So the system-library install is the step that hung, most likely because of the slow mirror.
+  That is shown by elimination, not proven.
 
 A stub step that never returns reproduces it: main's script stayed in "installing its system
 libraries" until an outer limit killed it. The script's own limits (120 s per launch, 900 s
@@ -82,6 +88,13 @@ download, 900 s apt, 900 s lock wait) add up to about 36 minutes, more than the 
     F-2026-12-03-slow-tier-apt-mirror).
   - (Claude, 2026-12-03; for the owner's go)
 
+- **The slow job's setup step gets a time limit of its own, 5 minutes (H):** the same slow
+  mirror stretched it from 47 s to 3 min 10 s that afternoon, and nothing limited it but the job.
+  5 minutes still passes that run, and a stuck setup fails naming the step. With `webkit.sh`'s
+  300 s, 5 minutes is left of the 15-minute job for the other slow tests.
+  Rejected: running the job in Playwright's image (G), which removes apt from CI but also the real
+  install path the slow test covers; it gets its own spec. (owner, 2026-12-04)
+
 ## Acceptance items
 
 - **AC-1** `webkit.sh` takes `--time-limit <seconds>`, a whole number from 1 to 99999 with no
@@ -89,7 +102,8 @@ download, 900 s apt, 900 s lock wait) add up to about 36 minutes, more than the 
   the last value. With no option the limit is 300 s. Any of these exits 2 naming the problem: a
   value outside that rule, an empty or missing value, an unknown option, or a second project root.
 - **AC-2** A download, system-library install or launch step still running when the run's time
-  limit is reached is stopped, even one that ignores SIGTERM. The run exits 2 with a stderr line
+  limit is reached is stopped, even one that ignores SIGTERM, and the run ends within the limit
+  plus 8 s. The run exits 2 with a stderr line
   naming that step, the time limit in seconds and the step's last line of output (its last
   progress update).
 - **AC-3** Where `flock` exists, another run holding the browsers folder's lock for the whole time
@@ -102,7 +116,11 @@ download, 900 s apt, 900 s lock wait) add up to about 36 minutes, more than the 
 - **AC-6** `runtime/project-contract.txt` and `runtime/guidelines/ui.md` give the usage with
   `--time-limit` and its default. The script's header labels the limit as a mitigation and names
   the root cause.
-- **AC-7** Each mutation of `webkit.sh`'s limit logic, run through `tests/ui-webkit.test.sh` with
+- **AC-7** In `.github/workflows/ci.yml`, the slow job's step that installs Playwright's browsers
+  and their system libraries has `timeout-minutes` of at most 5, and that limit plus `webkit.sh`'s
+  default leaves at least 5 minutes of the job's `timeout-minutes`. A test feeds the check a
+  workflow without the limit and one whose limits leave less, and both fail.
+- **AC-8** Each mutation of `webkit.sh`'s limit logic, run through `tests/ui-webkit.test.sh` with
   `WEBKIT_SH` pointing at the mutated copy, makes that test fail — verified by review: the mutant
   run's list and result in the PR.
 
@@ -113,4 +131,7 @@ download, 900 s apt, 900 s lock wait) add up to about 36 minutes, more than the 
 - Stopping a step's process group when `webkit.sh` itself is killed from outside:
   F-2026-12-03-timeout-group-outlives-kill.
 - Caching WebKit or its system libraries between CI runs.
+- Running the slow job in Playwright's image (G): its own spec, next.
+- A "starting <step>" line streamed to the log, so a job cancelled from outside shows the step:
+  F-2026-12-04-webkit-step-not-in-log.
 - A committed mutant-run test: it would add about 3 minutes to the slow tier.
