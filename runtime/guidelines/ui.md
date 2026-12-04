@@ -53,7 +53,9 @@ baseline sets these once (`button`, `.btn`, `:active`, `aria-busy`); don't redo 
   `--browser webkit`: every rule, in WebKit, writing `webkit-<width>-<theme>.png`. `webkit.sh`
   makes WebKit launch for the project's pinned Playwright (about 30 s and 300 MB the first time in a
   fresh container or CI runner, then only a launch check); it needs root or passwordless sudo when
-  WebKit's system libraries are missing. A project that doesn't opt in pays nothing.
+  WebKit's system libraries are missing. The whole run has one time limit (`--time-limit <s>`,
+  default 300): a download or apt step still running at it exits 2 naming the step, so a stalled
+  mirror fails the tier instead of hanging it. A project that doesn't opt in pays nothing.
 - **A spec item asking for a WebKit (Safari) screenshot** is met in a session by
   `scripts/ui/webkit.sh`, then `render-check.mjs --browser webkit`, with its `webkit-*`
   screenshots in the PR. In a project without `scripts/ui/webkit.sh` it can't be met: opt in first,

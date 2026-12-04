@@ -133,7 +133,11 @@ jobs:
       # tests/reviewer-browse.test.sh (the reviewer's devshop-browse). WebKit isn't installed here:
       # tests/ui-render-check-webkit.test.sh runs the shipped runtime/templates/ui/webkit.sh, which
       # installs it as a project's slow tier would (specs/webkit-pass.md).
+      # Its own limit: a slow apt mirror once stretched this step from 47 s to 3 min 10 s. With
+      # webkit.sh's default 300 s it leaves 5 minutes of the job (specs/webkit-time-limit.md AC-7,
+      # tests/ci-slow-budget.test.sh). A mitigation: the root cause is the mirror's speed.
       - name: Install pinned Node tools and Chromium
+        timeout-minutes: 5
         run: |
           set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
