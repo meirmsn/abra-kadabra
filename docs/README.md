@@ -208,6 +208,8 @@ One file per change in [`specs/`](../specs), kept after merge as context (TARGET
   first, light and dark.
 - [`webkit-pass.md`](../specs/webkit-pass.md): a project that opts in gets WebKit in its sessions
   and CI, and a WebKit pass of the render check in its slow tier.
+- [`slow-tier-in-playwright-image.md`](../specs/slow-tier-in-playwright-image.md): the slow tier's
+  browser tests run in Playwright's pinned image, so no apt mirror is on their path.
 
 ## The install
 
