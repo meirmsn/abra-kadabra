@@ -232,7 +232,12 @@ done
 GO_OPTS="--bogus" go "webkit-time-limit AC-1: an unknown option" "$work/fresh" 2 "unknown option '--bogus'"
 GO_OPTS="$work/fresh" go "webkit-time-limit AC-1: a second project root" "$work/fresh" 2 "one project root"
 GO_OPTS="--time-limit 1 --time-limit 60" go "webkit-time-limit AC-1, AC-5: a run inside its limit (the last --time-limit counts)" "$work/fresh" 0 "WebKit 26.6 launches"
-echo "ok - webkit-time-limit AC-1: a bad, empty or missing --time-limit, an unknown option and a second root exit 2; the last --time-limit counts"
+# The root before the option (go puts GO_OPTS first, so this one is called directly).
+rc=0
+log=$(timeout 60 "$script" "$work/fresh" --time-limit 60 2>&1 </dev/null) || rc=$?
+{ [ "$rc" = 0 ] && grep -qF "WebKit 26.6 launches" <<<"$log"; } \
+  || { echo "$log" >&2; fail "webkit-time-limit AC-1: the root before --time-limit: expected exit 0, got $rc"; }
+echo "ok - webkit-time-limit AC-1: a bad, empty or missing --time-limit, an unknown option and a second root exit 2; the last --time-limit counts; the root may come first"
 
 # AC-3: the project's own Playwright installs, into the browsers folder the caller set; nothing else.
 p="$work/fresh"
