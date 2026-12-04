@@ -201,6 +201,9 @@ One file per change in [`specs/`](../specs), kept after merge as context (TARGET
 - [`shared-changes-first.md`](../specs/shared-changes-first.md): a shared change or a flaky test's
   fix lands first, in its own small PR; a failing unrelated test is never re-run, its cause is
   fixed (R-23).
+- [`spec-item-tried-in-session.md`](../specs/spec-item-tried-in-session.md): before the go, the
+  spec's writer tries anything an item needs beyond the repo's code; an item the session can't
+  meet goes back to the owner then, not at review.
 - [`ui-baseline.md`](../specs/ui-baseline.md): every web app starts from a design baseline, phone
   first, light and dark.
 - [`webkit-pass.md`](../specs/webkit-pass.md): a project that opts in gets WebKit in its sessions
