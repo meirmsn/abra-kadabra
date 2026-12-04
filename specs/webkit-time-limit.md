@@ -84,7 +84,7 @@ download, 900 s apt, 900 s lock wait) add up to about 36 minutes, more than the 
   that crawls, a network service this repo can't fix. The bug fixed here is the limits adding up
   past the job's. The script's header says so.
   - Rejected: installing WebKit's libraries in the CI setup step, or caching them. Both still
-    depend on the mirror on a cold runner, and the setup step has no limit of its own (logged as
+    depend on the mirror on a cold runner, and the setup step had no limit of its own until H (logged as
     F-2026-12-03-slow-tier-apt-mirror).
   - (Claude, 2026-12-03; for the owner's go)
 
@@ -127,11 +127,11 @@ download, 900 s apt, 900 s lock wait) add up to about 36 minutes, more than the 
 ## Out of scope
 
 - The slow CI job's setup step (`npx playwright install --with-deps chromium`), which also depends
-  on the apt mirror and has no limit of its own: F-2026-12-03-slow-tier-apt-mirror.
+  on the apt mirror; its 5-minute limit is H (AC-7), its apt dependence stays: F-2026-12-03-slow-tier-apt-mirror.
 - Stopping a step's process group when `webkit.sh` itself is killed from outside:
   F-2026-12-03-timeout-group-outlives-kill.
 - Caching WebKit or its system libraries between CI runs.
-- Running the slow job in Playwright's image (G): its own spec, next.
+- Running the slow job in Playwright's image (G): parked on 2026-12-04 as more than the evidence needs (two mirror sightings, each now a named 5-minute red); revisited if F-2026-12-03-slow-tier-apt-mirror reaches three.
 - A "starting <step>" line streamed to the log, so a job cancelled from outside shows the step:
   F-2026-12-04-webkit-step-not-in-log.
-- A committed mutant-run test: it would add about 3 minutes to the slow tier.
+- Running the mutant list in CI: it would add about 6 minutes. The list is committed and run by hand: `python3 tests/ui-webkit-mutants.py` (AC-8).
