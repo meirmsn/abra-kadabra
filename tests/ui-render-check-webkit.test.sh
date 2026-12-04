@@ -58,6 +58,27 @@ web_procs() { # the WPEWebProcess processes under <pid>
     web_procs "$p"
   done
 }
+first_web_proc() { # the first of them, without a pipe: `| head -1` closing early kills web_procs with
+  # SIGPIPE when there are two or more, and pipefail with set -e then ends this script with no message.
+  local all
+  all=$(web_procs "$1")
+  echo "${all%%$'\n'*}"
+}
+# Two or more page processes (a crashed browser lingering beside its rerun's) leave the first one found.
+cp "$(command -v sleep)" "$work/WPEWebProcess"
+("$work/WPEWebProcess" 60 & "$work/WPEWebProcess" 60 & "$work/WPEWebProcess" 60 & wait) 2>/dev/null &
+tree=$!
+for _ in $(seq 100); do [ "$(web_procs "$tree" | wc -l)" = 3 ] && break; sleep 0.05; done
+[ "$(web_procs "$tree" | wc -l)" = 3 ] || fail "webkit-pass AC-10: the fake tree's three page processes never appeared"
+# In the background, so set -e applies inside as it does in the frozen-page loop (a `||` here would turn it off).
+first_web_proc "$tree" >"$work/first" &
+rc=0
+wait $! || rc=$?
+[ "$rc" = 0 ] && [ "$(cat "$work/first")" = "$(web_procs "$tree" | sed -n 1p)" ] \
+  || fail "webkit-pass AC-10: first_web_proc with three page processes: exit $rc, gave '$(cat "$work/first")'"
+pkill -KILL -P "$tree" || true
+wait "$tree" 2>/dev/null || true
+echo "ok - webkit-pass AC-10: with three page processes, the first is taken and the test goes on"
 crash_run() { # crash_run once|always: runs the check on the example, killing its page process
   local mode=$1 pid killed=0 rc=0
   node "$check" --browser webkit --url "$page" --out "$work/crash" >"$work/crash.log" 2>&1 &
@@ -97,7 +118,7 @@ busy=0
 while kill -0 "$pid" 2>/dev/null; do
   if [ "$killed" = 0 ]; then
     # Busy for 3 s straight is the freeze; loading a page is never busy that long.
-    w=$(web_procs "$pid" | head -1)
+    w=$(first_web_proc "$pid")
     ticks=$(awk '{ print $14 + $15 }' "/proc/$w/stat" 2>/dev/null || echo 0)
     sleep 1
     now=$(awk '{ print $14 + $15 }' "/proc/$w/stat" 2>/dev/null || echo 0)
