@@ -88,12 +88,13 @@ printf '#!/usr/bin/env bash\n[ "${FAKE_SUDO:-}" = ok ] || exit 1\n[ "$1" != -n ]
 chmod +x "$stubs/id" "$stubs/sudo"
 export PLAYWRIGHT_BROWSERS_PATH="$work/browsers"
 
-# go <name> <project dir> <want exit> <text the output must name, or ''> [env…]: runs the script.
+# go <name> <project dir> <want exit> <text the output must name, or ''> [env…]: runs the script,
+# with GO_OPTS before the project dir, under a limit of GO_LIMIT seconds (default 60).
 go() {
   local name=$1 dir=$2 want=$3 needle=$4 rc=0
   shift 4
   # shellcheck disable=SC2086 # GO_OPTS is a list of options
-  log=$(env "$@" PATH="$stubs:$PATH" timeout 60 "$script" ${GO_OPTS:-} "$dir" 2>&1 </dev/null) || rc=$?
+  log=$(env "$@" PATH="$stubs:$PATH" timeout "${GO_LIMIT:-60}" "$script" ${GO_OPTS:-} "$dir" 2>&1 </dev/null) || rc=$?
   [ "$rc" = "$want" ] || { echo "$log" >&2; fail "$name: expected exit $want, got $rc"; }
   [ -z "$needle" ] || grep -qF -- "$needle" <<<"$log" || { echo "$log" >&2; fail "$name: output doesn't name '$needle'"; }
 }
@@ -151,31 +152,36 @@ touch "$p/state/never-launches"
 go "webkit-pass AC-2: WebKit installed but won't launch" "$p" 2 "WebKit still won't launch"
 echo "ok - webkit-pass AC-2: no project, no Playwright, a stale node_modules, a failed download, no root or sudo, a failed apt and a WebKit that won't launch each exit 2 naming the cause"
 
-# A stalled step (main's slow tier once hung on a system-library install that crawled at 149 kB/s
-# under a 900 s limit, past the job's 15 minutes): the whole run has one time limit
-# (--time-limit <s>, default 300); a step still running at it is stopped, and the run exits 2
-# naming the step, the limit and the step's last line. go's own 60 s limit catches a run that hangs.
+# webkit-time-limit (specs/webkit-time-limit.md): main's slow tier once hung in webkit.sh, most
+# likely on a system-library install crawling at 149 kB/s under a 900 s limit, until the job's
+# 15 minutes ran out. Now the whole run has one time limit (--time-limit <s>, default 300); a step
+# still running at it is stopped and the run exits 2 naming the step, the limit and the step's last
+# line. Each stalled case runs under go's own limit of its --time-limit plus 8 s (GO_LIMIT): a run
+# still going then is killed, and the case fails. Measured with every CPU busy: 2.2 to 3.3 s, and
+# 8.4 s for the step that ignores SIGTERM (the limit plus timeout's 5 s grace).
 stalled() { # stalled <name> <flag> <text the output must name> [state files present]
   local name=$1 flag=$2 needle=$3 f
   shift 3
   p="$work/$flag"
   project "$p" 1.63.0 1.63.0
   for f in "$flag" "$@"; do touch "$p/state/$f"; done
-  GO_OPTS="--time-limit 3" go "stalled step: $name" "$p" 2 "$needle"
-  grep -qF -- "within the time limit of 3 s" <<<"$log" || { echo "$log" >&2; fail "stalled step: $name: output doesn't name the time limit"; }
+  GO_LIMIT=11 GO_OPTS="--time-limit 3" go "webkit-time-limit AC-2: $name" "$p" 2 "$needle"
+  grep -qF -- "within the time limit of 3 s" <<<"$log" || { echo "$log" >&2; fail "webkit-time-limit AC-2: $name: output doesn't name the time limit"; }
 }
-stalled "the download" stall-download "the WebKit download for Playwright 1.63.0 didn't finish"
+stalled "a stalled download" stall-download "the WebKit download for Playwright 1.63.0 didn't finish"
 { grep -qF "its last line: |20% of 90 MiB" <<<"$log" && ! grep -qF "10% of" <<<"$log"; } \
-  || { echo "$log" >&2; fail "stalled step: the download: output doesn't carry the step's last progress update alone"; }
-stalled "the system-library install" stall-deps "installing WebKit's system libraries didn't finish" browser
-grep -qF "libgstreamer1.0-0" <<<"$log" || { echo "$log" >&2; fail "stalled step: the system-library install: output doesn't carry the step's last line"; }
+  || { echo "$log" >&2; fail "webkit-time-limit AC-2: a stalled download: output doesn't carry the step's last progress update alone"; }
+stalled "a stalled system-library install" stall-deps "installing WebKit's system libraries didn't finish" browser
+grep -qF "libgstreamer1.0-0" <<<"$log" || { echo "$log" >&2; fail "webkit-time-limit AC-2: a stalled system-library install: output doesn't carry the step's last line"; }
 stalled "a system-library install that ignores SIGTERM" stall-deps-ignores-term "installing WebKit's system libraries didn't finish" browser
-stalled "the launch" stall-launch "launching WebKit didn't finish" browser deps
+stalled "a stalled launch" stall-launch "launching WebKit didn't finish" browser deps
+echo "ok - webkit-time-limit AC-2: a stalled download, system-library install (even one ignoring SIGTERM) or launch ends by the limit plus 8 s, exit 2 naming the step, the limit and its last line"
 stalled "a launch whose detached child holds its output" stall-launch-detached "launching WebKit didn't finish" browser deps
 if command -v flock >/dev/null; then
   flock -n "$PLAYWRIGHT_BROWSERS_PATH/.webkit-sh.lock" true \
-    || fail "stalled step: the launch's detached child still holds the browsers folder's lock"
+    || fail "webkit-time-limit AC-4: the launch's detached child still holds the browsers folder's lock"
 fi
+echo "ok - webkit-time-limit AC-4: a launch whose detached child holds its output still ends at the limit, and the child doesn't hold the lock"
 # Another run holding the browsers folder's lock for the whole time limit.
 if command -v flock >/dev/null; then
   p="$work/locked"
@@ -184,14 +190,15 @@ if command -v flock >/dev/null; then
   flock -o "$PLAYWRIGHT_BROWSERS_PATH/.webkit-sh.lock" sleep 30 </dev/null >/dev/null 2>&1 &
   holder=$!
   for _ in $(seq 50); do flock -n "$PLAYWRIGHT_BROWSERS_PATH/.webkit-sh.lock" true || break; sleep 0.1; done
-  GO_OPTS="--time-limit 2" go "stalled step: the lock" "$p" 2 "another webkit.sh run held"
+  GO_LIMIT=10 GO_OPTS="--time-limit 2" go "webkit-time-limit AC-3: another run holds the lock" "$p" 2 "another webkit.sh run held"
   pkill -P "$holder" sleep 2>/dev/null || true
   kill "$holder" 2>/dev/null || true
   wait "$holder" 2>/dev/null || true
-  [ -z "$(calls "$p")" ] || { calls "$p" >&2; fail "stalled step: the lock: launched or installed without the lock"; }
+  [ -z "$(calls "$p")" ] || { calls "$p" >&2; fail "webkit-time-limit AC-3: launched or installed without the lock"; }
+  echo "ok - webkit-time-limit AC-3: another run holding the lock for the whole limit: exit 2 naming the lock, nothing launched or installed"
 fi
 for bad in 0 -5 abc 007 100000; do
-  GO_OPTS="--time-limit $bad" go "--time-limit '$bad'" "$work/fresh" 2 "--time-limit needs"
+  GO_OPTS="--time-limit $bad" go "webkit-time-limit AC-1: --time-limit '$bad'" "$work/fresh" 2 "--time-limit needs"
 done
 # An empty value, and the option last with no value, called directly (GO_OPTS can't carry '').
 for args in "--time-limit|" "--time-limit"; do
@@ -200,11 +207,12 @@ for args in "--time-limit|" "--time-limit"; do
   rc=0
   log=$(timeout 60 "$script" "$work/fresh" "${argv[@]}" 2>&1 </dev/null) || rc=$?
   { [ "$rc" = 2 ] && grep -qF -- "--time-limit needs" <<<"$log"; } \
-    || { echo "$log" >&2; fail "--time-limit with an empty or missing value: expected exit 2 naming it, got $rc"; }
+    || { echo "$log" >&2; fail "webkit-time-limit AC-1: --time-limit with an empty or missing value: expected exit 2 naming it, got $rc"; }
 done
-GO_OPTS="$work/fresh" go "a second project root" "$work/fresh" 2 "one project root"
-GO_OPTS="--time-limit 1 --time-limit 60" go "stalled step (contrast): a run inside its time limit (the last --time-limit counts)" "$work/fresh" 0 "WebKit 26.6 launches"
-echo "ok - a stalled download, system-library install, launch or lock exits 2 at --time-limit naming the step; a bad --time-limit exits 2"
+GO_OPTS="--bogus" go "webkit-time-limit AC-1: an unknown option" "$work/fresh" 2 "unknown option '--bogus'"
+GO_OPTS="$work/fresh" go "webkit-time-limit AC-1: a second project root" "$work/fresh" 2 "one project root"
+GO_OPTS="--time-limit 1 --time-limit 60" go "webkit-time-limit AC-1, AC-5: a run inside its limit (the last --time-limit counts)" "$work/fresh" 0 "WebKit 26.6 launches"
+echo "ok - webkit-time-limit AC-1: a bad, empty or missing --time-limit, an unknown option and a second root exit 2; the last --time-limit counts"
 
 # AC-3: the project's own Playwright installs, into the browsers folder the caller set; nothing else.
 p="$work/fresh"

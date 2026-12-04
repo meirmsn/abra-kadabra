@@ -11,7 +11,7 @@
 # takes about 30 s): a step still running at it is stopped, and the run exits 2 naming the step and
 # its last line. It is a mitigation: a download or apt mirror that crawls is outside this script, and
 # without one limit the steps' own limits added up past a 15-minute CI job (main's slow tier, once,
-# with apt at 149 kB/s). Each step's output goes to a file, not a pipe, so a child left running (a
+# most likely in this apt step while the mirror served 149 kB/s; specs/webkit-time-limit.md). Each step's output goes to a file, not a pipe, so a child left running (a
 # browser in its own process group) can't keep the run waiting.
 # Usage: scripts/ui/webkit.sh [--time-limit <seconds>] [project root]   (default root: the current directory)
 # Exit 0 = WebKit launches (its version printed); 2 = couldn't make it launch, the cause on stderr.
@@ -61,25 +61,26 @@ browsers=${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwrig
 if command -v flock >/dev/null; then
   mkdir -p "$browsers" 2>/dev/null || die "can't create the browsers folder $browsers"
   exec 9>"$browsers/.webkit-sh.lock" || die "can't open the lock $browsers/.webkit-sh.lock"
-  flock -w "$((deadline - SECONDS))" 9 || die "another webkit.sh run held $browsers/.webkit-sh.lock for the whole time limit of $limit s (--time-limit)"
+  flock -w "$((deadline > SECONDS ? deadline - SECONDS : 0))" 9 || die "another webkit.sh run held $browsers/.webkit-sh.lock for the whole time limit of $limit s (--time-limit)"
 fi
 
 steplog=$(mktemp) || die "can't create a temporary file"
 trap 'rm -f "$steplog"' EXIT
 
-# step <what> <cap> <command…>: runs the command, its output in $out, for at most <cap> seconds (a cap
-# above the time limit: none of its own) and never past the run's time limit, and returns its exit
-# status (124 when it reached <cap>). Reaching the run's time limit ends the run: exit 2 naming
-# <what> and the step's last line.
+# step <what> <cap> <command…>: runs the command, its output in $out, for at most <cap> seconds
+# ("-": no cap of its own) and never past the run's time limit, and returns its exit status (124
+# when it reached <cap>). Stopped with the run's time limit reached ($SECONDS at the deadline: the
+# step was given exactly the time left), the run ends: exit 2 naming <what> and the step's last line.
 step() {
   local what=$1 cap=$2 left=$((deadline - SECONDS)) t rc=0
   shift 2
   [ "$left" -gt 0 ] || die "no time left for $what within the time limit of $limit s (--time-limit)"
-  t=$((cap < left ? cap : left))
+  t=$left
+  [ "$cap" = - ] || [ "$cap" -ge "$left" ] || t=$cap
   timeout -k 5 "$t" "$@" </dev/null >"$steplog" 2>&1 || rc=$?
   out=$(cat "$steplog")
   if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
-    [ "$t" -ge "$cap" ] \
+    [ "$SECONDS" -lt "$deadline" ] \
       || die "$what didn't finish within the time limit of $limit s (--time-limit); its last line: $(tr '\r' '\n' <<<"$out" | grep -v '^[[:space:]]*$' | tail -1 | cut -c1-200)"
     return 124
   fi
@@ -108,7 +109,7 @@ launch() {
 
 launch && exit 0
 echo "webkit.sh: WebKit doesn't launch yet ($why); downloading it for Playwright $installed" >&2
-step "the WebKit download for Playwright $installed" $((limit + 1)) "$cli" install webkit \
+step "the WebKit download for Playwright $installed" - "$cli" install webkit \
   || die "the WebKit download for Playwright $installed failed: $(grep -iE 'error|fail|403|host' <<<"$out" | head -3 | tr '\n' ' ')"
 launch && exit 0
 
@@ -118,7 +119,7 @@ if [ "$(id -u)" != 0 ]; then
   sudo -n true </dev/null 2>/dev/null \
     || die "WebKit needs system libraries, which need root or passwordless sudo, and this user has neither: $why"
 fi
-step "installing WebKit's system libraries" $((limit + 1)) "$cli" install-deps webkit \
+step "installing WebKit's system libraries" - "$cli" install-deps webkit \
   || die "installing WebKit's system libraries failed: $(tail -3 <<<"$out" | tr '\n' ' ')"
 launch && exit 0
 die "WebKit still won't launch after its download and system libraries: $why"
